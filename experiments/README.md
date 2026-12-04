@@ -25,3 +25,5 @@
 初始化與角色實驗固定案例，和包含招募、剪枝及付款的完整流程是不同設計。alpha 校正研究獨立保留於 `alpha_calibration/`；比例搜尋與其他探索位於本機封存區。
 
 `paired-benchmark`：正式配對決策與資源比較，詳見[baselines/paired_benchmark](baselines/paired_benchmark/README.md)。
+
+`round2-decision` 與 `round2-small-shifts`：重用既有模型的第二輪反推、資格、初始化和求解器比較。另有保存資料的[分析與重現說明](baselines/round2_followups/README.md)。

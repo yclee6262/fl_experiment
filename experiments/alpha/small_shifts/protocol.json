@@ -1,0 +1,12 @@
+{
+  "id": "round2_small_single_shifts_v1",
+  "source": "Task 10 reference_clean source registration and 90 already-trained model triplets",
+  "offsets": [0.1, 0.2, 0.3],
+  "targets": [-0.5, 0.5],
+  "methods": ["U", "Q"],
+  "owner": "Same Task 10 global registered-case index modulo 3, fixed before any search.",
+  "prediction": "Single model receives float32 additive offset in both API and differentiable local inverse. Original 20 blind points. Record full original Stage 0 MSE<=0.1 and T_gate=0 own-model inverse residual<=0.1; qualification screen uses API predictions, finite box-feasible inversions.",
+  "inversion": {"starts": 1, "steps": 500, "lr": 0.01, "seed": "source_seed*100+agent_id", "reuse": "recompute target anchors at both targets, using the same starts for every target and arm"},
+  "search": {"engine": "best_of", "panels": 400, "split": [200, 200], "cache": false, "coefficient_eps": 0.00001, "alpha_q": "normalized 1/(MSE+1e-5)", "selection": "lowest finite operational loss; truth offline"},
+  "analysis": {"primary": "Q-U true absolute target error in the fixed-roster subset whose three members pass both original qualification gates", "secondary": "same contrasts with all fixed-roster cases", "family_size_per_population": 6, "replicates": 200000, "seed": 20261130, "unit": "model-source seed within offset by target", "interval": "paired percentile bootstrap with separate Bonferroni six-comparison families", "missing": "retain all planned arms, report failure, n and rejection reasons, no imputation", "cost": "compute baseline blind and shifted blind separately; gate/model inverse, task inverse, endpoint checks and actual solver calls separate; do not double count shared preparation"}
+}

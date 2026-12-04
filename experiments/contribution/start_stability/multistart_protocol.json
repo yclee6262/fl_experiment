@@ -1,0 +1,15 @@
+{
+  "id": "round2_multistart_aggregation_v1",
+  "source": "outputs/contribution_start_stability/task11_formal_v1",
+  "subset_sizes": [1, 3, 5, 15],
+  "all_subsets": true,
+  "cohorts": ["clean", "controlled_poison"],
+  "targets": [-0.5, 0.5],
+  "scores": "saved equal peer-equivalent Fminus signed A and M; F is a supplementary evaluator",
+  "thresholds": {"A": "saved tauA fixed at 1e-8 throughout this archive", "M": 1e-10},
+  "allocation": "strict positive above role threshold, normalized continuous proportion; no eligible score gives reserve=1. Separate total simulated budget with basic=100, anchor/model each=500. Report continuous primary and archived largest-remainder diagnostic as matching m=1 checks.",
+  "methods": ["threshold/allocate after averaging signed scores", "average same-rule continuous allocation vectors incl. reserve"],
+  "metrics": "exhaustive equal-weight disjoint pair TV, all distinct-pair TV sensitivity, TV to corresponding full-15 vector, score sign-category disagreements, reserve=1 rates, marked recipient pool shares incl. reserve and share conditional on distributed funds, archive round/model calls and extra vs m=1, local preparation shared across selected solver starts",
+  "statistics": {"unit": "team within cohort x target", "replicates": 200000, "seed": 20261130, "ci": "descriptive percentile 95% team bootstrap; rates and losses report exact valid n", "m15": "no disjoint or distinct pair; reference self TV is definition only"},
+  "scope": "Formal simulated ledger reserves both role pools; this is conditional release diagnostic. No new calls. Cost reuses per-run role-study cache (A/M/J/LOO together with original search), excludes matched exact Shapley and observer rerun, independent caches across runs. A/M-only production cost is unavailable from this budget."
+}

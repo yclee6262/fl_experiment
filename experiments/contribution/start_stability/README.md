@@ -29,3 +29,12 @@ OPENBLAS_NUM_THREADS=1 python -m experiments.contribution.start_stability.valida
 `preparations.json`列200個實際反推準備，每個共享三個warm起點；`index.json`列600任務。各任務cache獨立，總cache misses不是各角色方法獨立冷快取成本；observer等價檢查另列，matched Shapley只加新增misses。統計及來源重播不新增模型query，原模型驗算的計算另記。
 
 已驗收結果與完整數據欄位見[results](results/README.md)。`python -m experiments.contribution.start_stability.plot --analysis RUN/analysis`輸出全部16個付款TV條件的描述圖；原始模型回覆、圖及逐案紀錄留於outputs。
+
+## 第二輪多起點配置分析
+
+[規約](multistart_protocol.json)使用接受驗證的 600 個起點結果，對每隊與目標窮舉 m=1、3、5、15 的子集合。平均 signed scores 後配置與平均已配置的向量分列，以 reserve-inclusive TV 分析不重疊子集。保存符號、保留額、標記者份額與既有查詢成本。這項離線分析未變更正式付款政策，沒有新增模型查詢。
+
+```sh
+python -m experiments.contribution.start_stability.analyze_multistart \
+  --source outputs/contribution_start_stability/task11_formal_v1 --output-dir NEW
+```

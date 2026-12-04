@@ -1,0 +1,14 @@
+{
+  "id": "round2_followups_v1",
+  "source": "outputs/paired_benchmark/task8_formal_v1",
+  "seeds": {"start_inclusive": 30000, "stop_exclusive": 30030},
+  "dimensions": [2, 5, 10],
+  "rhos": [0, 0.3],
+  "qualification": {"mse": 0.1, "inverse_absolute_error": 0.1, "blind_samples": 20, "budget_fraction": 0.8, "diversity_eta": 0.5},
+  "inversion": {"steps": 500, "lr": 0.01, "local_starts": 1, "fedavg_starts": 5, "bounds": [-1, 1]},
+  "analysis": {"replicates": 200000, "seed": 20261130, "tails": "percentile paired bootstrap by seed, equal tails, Bonferroni per prespecified family", "failure": "retain all cases, compute valid-pair n, no replacement or zero imputation"},
+  "stage0_off": {"target": 0, "rhos": [0.3], "panel_budget": 400, "baseline": "saved Stage 0-on, best_of 400", "treatment": "Bypass MSE and inverse gate while preserving blind predictions, MSE, residual diversity, original bids and Stage 1 raw score formula. Keep Stage 1 normalization on the eligible set and its shared budget. Invert only selected models; require finite box feasibility, not the residual threshold, for proposals. One off-minus-on contrast per dimension.", "family": 3},
+  "nonzero_full": {"target": 0.5, "panel_budget": 400, "methods": ["anchor_mean", "best_anchor", "origin", "coefficient", "custom", "best_of", "nelder_mead", "direct_slsqp", "fedavg_all", "fedavg_selected"], "comparators": ["anchor_mean", "best_anchor", "nelder_mead", "fedavg_all", "fedavg_selected"], "admission": "Redo blind qualification and t-specific inverse gate; reselect, reuse passed anchors, then redo host search and both FedAvg local inversions. Retrain only a changed matched FedAvg member set, using frozen original data/initial state/permutations; use original sorted provider order. No Stage 4 or payments; same endpoint as v2 decision-and-resource benchmarks.", "family": 30},
+  "d10_initializers": {"target": 0, "dimension": 10, "panel_budget": 400, "methods": ["U", "Q", "EU"], "scope": "Reuse saved roster, blind panel and anchors. U is accepted archive; Q uses normalized inverse MSE plus 1e-5; EU is equal simplex ensemble and U. No other initializers or fresh training.", "family": 4},
+  "slsqp_steps": {"target": 0, "seeds_per_cell": 10, "panel_budget": 200, "eps": [0.000001, 0.00001, 0.0001, 0.001], "reference": 0.00001, "scope": "Single coefficient branch, same anchors, original alpha, float32 models, exact box and all budgets fixed. Outputs diagnostic contrasts versus reference, no new default selection.", "family": 18}
+}

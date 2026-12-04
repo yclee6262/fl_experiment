@@ -15,6 +15,8 @@ ENTRIES = {
     'nonzero-roles': 'experiments/contribution/nonzero_targets/run.py',
     'stages': 'experiments/shared/run_experiments.py',
     'paired-benchmark': 'experiments/baselines/paired_benchmark/run.py',
+    'round2-decision': 'experiments/baselines/round2_followups/run.py',
+    'round2-small-shifts': 'experiments/alpha/small_shifts/run.py',
     'baseline': 'experiments/baselines/compare_fedavg.py',
     'initialization': 'experiments/alpha/compare_initializations.py',
     'alpha-summary': 'experiments/alpha/analysis/summarize_ten_initializers.py',
@@ -41,7 +43,11 @@ def main():
     os.chdir(ROOT)
     script = ROOT / ENTRIES[entry]
     sys.argv = [str(script), *sys.argv[2:]]
-    runpy.run_path(str(script), run_name='__main__')
+    if entry in {'round2-decision', 'round2-small-shifts'}:
+        module = '.'.join(Path(ENTRIES[entry]).with_suffix('').parts)
+        runpy.run_module(module, run_name='__main__', alter_sys=True)
+    else:
+        runpy.run_path(str(script), run_name='__main__')
 
 
 if __name__ == '__main__':

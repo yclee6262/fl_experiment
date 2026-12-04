@@ -26,3 +26,5 @@ python run.py initialization \
 [非零目標十法比較](nonzero_targets/README.md)重新反推四個目標，採400 panel硬上限及90 seed配對統計；入口 `python run.py nonzero-initialization --help`。
 
 [Alpha作用條件與2×2消融](weight_roles/README.md)以90個clean模型案例加入單一／全體輸出偏差，分開目標權重與custom方向權重；入口 `python run.py alpha-roles --help`。
+
+[小幅單一偏移](small_shifts/README.md)沿用 Task 10 模型，分開分析固定成員及通過兩道資格門檻的案例。
