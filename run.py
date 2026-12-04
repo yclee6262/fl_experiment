@@ -26,6 +26,7 @@ ENTRIES = {
     'roles': 'experiments/contribution/compare_roles.py',
     'round2-whole-task-roles': 'experiments/contribution/whole_task_roles/run.py',
     'round2-whole-task-formal': 'experiments/contribution/whole_task_roles/formal/run.py',
+    'round2-role-offline': 'experiments/contribution/whole_task_roles/offline/run.py',
     'sampling': 'experiments/contribution/sample_rounds.py',
     'loo-scaling': 'experiments/contribution/loo_allocation_validation/scaling_entry.py',
     'loo-allocation': 'experiments/contribution/loo_allocation_validation/run.py',
@@ -46,7 +47,8 @@ def main():
     os.chdir(ROOT)
     script = ROOT / ENTRIES[entry]
     sys.argv = [str(script), *sys.argv[2:]]
-    if entry in {'round2-decision', 'round2-small-shifts', 'rq2-small-offset-eu', 'round2-whole-task-formal'}:
+    if entry in {'round2-decision', 'round2-small-shifts', 'rq2-small-offset-eu',
+                 'round2-whole-task-formal', 'round2-role-offline'}:
         module = '.'.join(Path(ENTRIES[entry]).with_suffix('').parts)
         runpy.run_module(module, run_name='__main__', alter_sys=True)
     else:

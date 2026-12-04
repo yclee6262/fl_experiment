@@ -33,3 +33,5 @@
 `round2-whole-task-roles`：按原交付求解器重解錨點、模型與共同角色移除的 [N1 pilot](contribution/whole_task_roles/README.md)。
 
 `round2-whole-task-formal`：兩目標的正式角色移除、雙分支多起點重播及敏感度分析。詳見[正式規約與執行](contribution/whole_task_roles/formal/README.md)。
+
+`round2-role-offline`：重驗第二輪結果並離線分析評分、穩定性、成本與容忍度。詳見[第四階段分析](contribution/whole_task_roles/offline/README.md)。

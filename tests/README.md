@@ -9,3 +9,5 @@
 `test_alpha_solver_diagnostics.py` 驗證數值診斷的差分設定在例外後恢復、推論精度介面與原模型等價，以及拒絕覆寫輸出；歷史模型的逐案重播由 `experiments/alpha/solver_diagnostics/` 執行。
 
 `test_whole_task_roles.py` 驗證兩種原分支重播、三個角色介入、投影、同儕計分與查詢守恆，並檢查零權重、單人與空聯盟的缺值狀態。
+
+`test_round2_offline.py` 與 `test_stage4_requirements.py` 覆蓋離線分析中的 reserve、金額換算、起點規模、風險條件、零預算及無最低成本候選的情況。

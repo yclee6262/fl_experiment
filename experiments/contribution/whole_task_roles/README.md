@@ -26,3 +26,5 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 KMP_USE_SHM=0 \
 獨立 manifest 在第一次查詢前固定樣本、protocol、程式、原模型與查詢紀錄雜湊。每案 JSON 保存原始重播、全部角色的 panel trace、起點、兩評分器、費用與無效原因。CSV 保存逐案診斷與逐人角色分數。summary 與 report 說明覆蓋率、成本和向 180 案外推的假設。既有 Task 8 模型與 Phase 1 方向稽核為必需來源。此入口只執行這個預定 pilot。
 
 [正式實驗](formal/README.md)沿用 pilot 的角色定義，另行建立正式輸入登錄、完整結果及獨立驗收。
+
+[第四階段離線分析](offline/README.md)重用已驗收的正式結果，驗證權重、配置穩定性、成本及經濟容忍度的對應。
