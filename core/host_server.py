@@ -357,6 +357,7 @@ class HostServer:
         objective,
         history_metric=None,
         initial_solution=None,
+        initial_coefficients=None,
     ):
         candidates = np.asarray(candidates, dtype=float)
         history = []
@@ -369,7 +370,15 @@ class HostServer:
             history.append(float((history_metric or objective)(solution)))
 
         initial_betas = np.ones(len(candidates), dtype=float) / len(candidates)
-        if initial_solution is not None:
+        if initial_coefficients is not None:
+            if initial_solution is not None:
+                raise ValueError("Supply a start point or its coefficients, not both.")
+            initial_betas = np.asarray(initial_coefficients, dtype=float).copy()
+            if initial_betas.shape != (len(candidates),) or not np.isfinite(initial_betas).all():
+                raise ValueError("Invalid warm-start coefficients.")
+            if self.constraint_mode == "box_constrained" and self.box_violation(initial_betas @ candidates) > 0:
+                raise ValueError("Explicit coefficient start lies outside the box.")
+        elif initial_solution is not None:
             initial_solution = np.asarray(initial_solution, dtype=float)
             if initial_solution.shape != candidates.shape[1:]:
                 raise ValueError(

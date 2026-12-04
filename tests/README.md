@@ -7,3 +7,5 @@
 單元測試不需要歷史模型；用完整本機資料重播初始化、角色與成本，需依各實驗 README 另行執行。快照目錄保留的是歷史求解器，不自動當作本次 pytest 的額外測試套件。
 
 `test_alpha_solver_diagnostics.py` 驗證數值診斷的差分設定在例外後恢復、推論精度介面與原模型等價，以及拒絕覆寫輸出；歷史模型的逐案重播由 `experiments/alpha/solver_diagnostics/` 執行。
+
+`test_whole_task_roles.py` 驗證兩種原分支重播、三個角色介入、投影、同儕計分與查詢守恆，並檢查零權重、單人與空聯盟的缺值狀態。

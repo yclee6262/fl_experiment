@@ -29,3 +29,7 @@
 `round2-decision` 與 `round2-small-shifts`：重用既有模型的第二輪反推、資格、初始化和求解器比較。另有保存資料的[分析與重現說明](baselines/round2_followups/README.md)。
 
 `rq2-small-offset-eu`：[小幅單一偏移的 EU 補充比較](alpha/small_shifts/eu_supplement/README.md)，沿用原模型、錨點與 U／Q 的交付結果。
+
+`round2-whole-task-roles`：按原交付求解器重解錨點、模型與共同角色移除的 [N1 pilot](contribution/whole_task_roles/README.md)。
+
+`round2-whole-task-formal`：兩目標的正式角色移除、雙分支多起點重播及敏感度分析。詳見[正式規約與執行](contribution/whole_task_roles/formal/README.md)。

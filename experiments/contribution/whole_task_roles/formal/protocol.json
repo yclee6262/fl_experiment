@@ -1,0 +1,20 @@
+{
+  "id": "round2_whole_task_roles_formal_v1",
+  "pilot_inheritance": "Freeze the mathematical and numerical conditions of the N1 pilot. Run all 180 again because the new implementation is a different source snapshot.",
+  "source_e1": "outputs/paired_benchmark/task8_formal_v1",
+  "source_e2": "outputs/round2_revision/nonzero_full_v1",
+  "source_e3": "outputs/contribution_start_stability/task11_formal_v1",
+  "packages": {"E1": 180, "E2": 180, "E3": 600, "E4": 12, "E5": 12, "E6": 960},
+  "budget": {"delivery": 400, "branch": 200, "direction_rounds": 30, "cache": false},
+  "case_selection": "E1/E2 all thirty seeds in each D by rho. E3 all 20 original teams, two targets, five inversion starts and three solver starts. E4/E5 the lowest two seeds per E1 cell, regardless of original winner or scores. E6 all finished registered E1-E3 cases.",
+  "starts": "E1/E2 original defaults. E3 fixed archived x0 and exact w in coefficient initialization; stateless cold independent repeat of both branches. M keeps original w, x0 and directions; A/J as in the pilot. Gamma starts uniform, not w.",
+  "scoring": "Primary equal-peer target loss difference (counterfactual minus delivered). Full original alpha at same endpoints recorded diagnostically. Shared original K calls then K-1 peers and one separate owner query per independently evaluated valid alternative. Offline synthetic truth diagnostic. Missing values retain explicit reasons.",
+  "selection": "Both branches scored using identical operational objective within intervention. Earliest strict feasible finite minimum per branch. Exact cross-branch ties coefficient first. Exceptions and incomplete calls remain explicit. E4 reuses E1 compatible same-branch estimates, runs other branch at 200 panels, records both; differences include the enlarged 400 vs 200 total arm budget. E5 holds the original solver and floors 200K divided by current model panel size; reuses original and A. E6 no calls.",
+  "accounting": "Training, preparation/inversion, original 200+200 delivery, independent verification, A/M, J, endpoint scoring and added own diagnostic counted separately. One model call is one model input. Binary float32 numerical payload estimate 4(D+1) per complete invocation, not real network timing. Ordered raw traces for all branches. On stateless repeat, independently reload same model state.",
+  "hypothetical": {"tau": 1e-10, "basic_per_verified_service": 100, "role_budget_each": 500, "roles": ["anchor", "model"], "reserve": "included as one coordinate; incomplete scores yield unavailable research allocation and full reserve in diagnostic policy accounting. All positive weights <=tau or none give full reserve. Signed mean before filtering. No real authorizations or thresholds.",
+    "service_assumption": "stress simulation assumes all providers in these fixed teams fulfilled the service bundle"},
+  "statistics": {"seed": 20261130, "bootstrap": 200000, "interval": "percentile descriptive 95% at case or team level; cross-package E1/E2 differences paired by fixed seed within D and rho. Report descriptive group intervals, no inferential superiority claim or new multiple-comparison family",
+    "m": [1,3,5,15], "subset_pairs": "exhaustive unordered disjoint pairs, common valid pool data, team is sampling unit, m15 as reference only",
+    "stability_metrics": "signed variance, signs of averages, TV by role plus reserve, bonus and complete budget, paired method TV differences, marked share/reserve/positive mass, additional cost and solver switch"},
+  "validation": "Independent recomputation from raw source, not flags. All expected cases present. Exact E1/E2 original winning event stream. E3 independent repeat both branches all 600. Each available score, bounds, identity, weights, costs and allocations traced. Scientific effects do not gate execution. Source and method mismatch interrupts the affected work package, preserve status; only infrastructure errors may retry same immutable case and protocol in new run or resume."
+}

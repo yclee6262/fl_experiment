@@ -1,0 +1,40 @@
+{
+  "id": "round2_n1_whole_task_roles_pilot_v1",
+  "status": "frozen_before_pilot",
+  "source": "outputs/paired_benchmark/task8_formal_v1",
+  "direction_audit": "outputs/round2_revision/n1_direction_audit_v2",
+  "target": 0.0,
+  "dimensions": [2, 10],
+  "rhos": [0.0, 0.3],
+  "selection": "Within each D×rho, select the lowest seed with coefficient delivery, the lowest seed with any direction delivery, then the lowest seed in a different direction-source category if available. Direction category is from the prior verified audit; no scores, outcomes, or costs select cases. Preserve unavailable categories and failed cases. No replacements. At most 12 measured cases.",
+  "roles": ["anchor", "model", "joint"],
+  "box": [-1.0, 1.0],
+  "budget": {"original_dual": 400, "winning_branch_replay": 200, "each_fixed_branch_counterfactual": 200, "search_cache": false, "model_sample": "one model invocation at one input; no sharing in objective panels"},
+  "search": {"coefficient": "existing coefficient SLSQP, eps 1e-5, ftol 1e-9, maxiter 200, same objective callback", "direction": "existing direction solver, 30 rounds, annealing and tangent enabled, same objective callback", "deliver": "first strict minimum observed over finite box-feasible panels; ties retain first event and no extra terminal candidate evaluation beyond original control flow", "trial_wire_precision": "float32; geometry and optimization storage float64", "primary_solver": "fixed recorded winning branch; no sensitivity rerun with competing branches"},
+  "interventions": {
+    "anchor": "drop i's anchor only. Preserve model IDs and alpha. For directional branch restrict original gamma to retained anchor IDs and renormalize. Use projected original start if needed.",
+    "model": "drop i's model only. Retain all anchors, gamma, actual start and original coefficient initialization. Restrict alpha to retained model IDs and renormalize.",
+    "joint": "drop i's anchor and model. Restrict and normalize alpha and gamma independently, with gamma used only for directional. Use the same reduced-anchor start rule as anchor removal."
+  },
+  "projection": {
+    "rank": "float64 SVD, tol=max(matrix.shape)*smax*eps; directional affine base is the retained anchor mean",
+    "original": "nominal x0=mean of original anchors, original representation beta_i=1/K for coefficient",
+    "domain": "box intersect linear span for coefficient; box intersect affine hull for direction",
+    "rule": "Keep original x0 when feasible to geometric tolerance. Otherwise use Euclidean projection: analytical subspace projection if in box, else convex QP in orthonormal coordinates with SLSQP (ftol=1e-12, maxiter=200) and independent linearized optimality bound with HiGHS. K=1 retained direction anchor reduces to a singleton. Record displacement and warm-start representation. No arbitrary alternate start.",
+    "coefficient_warm_start": "minimum-norm least squares solution with core lstsq rcond=None. Expect first objective at its represented point; fixed original uniform vector for replay and model-only.",
+    "numerical_repair": "For an otherwise certified warm start outside the strict box by at most 1e-8 due to floating point, move by fraction 1e-10 towards zero (linear) or the retained anchor mean (affine) at most once. Recheck strict feasibility, domain, representation and distance. Preserve any remaining failure without substitution.",
+    "geometry_tolerance": 1e-8,
+    "identity_tolerance": 1e-10
+  },
+  "evaluation": {
+    "primary": "fixed equal-weight peers excluding i at both endpoints, average absolute target residual; signed delta=counterfactual minus delivered",
+    "diagnostic": "fixed original full panel weighted by original alpha, same endpoints. Direct self-influence is the original-alpha-weighted own residual difference; no selection feedback",
+    "accounting": "replay winning branch from frozen models. Measure a fresh shared original endpoint panel of K for all owners, then cold peer-only K-1 plus one own diagnostic per valid counterfactual. Original delivery queries are from saved records, reported separately, never counted as new pilot calls. Use no endpoint or arm cache except the declared shared baseline."
+  },
+  "validity": {
+    "replay": "require exactly equal endpoint, loss, budget stop, panel count, API count and ordered trace from the originally selected best-of branch, including anchor or probe deliveries; any replay mismatch holds the entire case and records all missing scores.",
+    "invalid": "K=0 or K=1 leaves all scores undefined, no role searches. Zero retained alpha or directional gamma leaves affected arm undefined. Empty reduced services, infeasible projection, no finite feasible observed endpoint, model exception or incomplete non-finite issued panel, peer evaluator failure leave missing scores with reason. Full-panel diagnostic failure does not invalidate a finite peer-only score. Budget exhaustion or an unsuccessful optimizer flag retains an observed eligible endpoint unless another invalidity applies. Zero is a valid signed effect.",
+    "feasible": "require box exactly for observed API points; linear/affine geometry within 1e-8. Projection has no model calls.",
+    "acceptance": "Each numerator is valid signed primary score; denominators include all planned owners/roles and every registered case, with complete-team coverage separate. Selected fixed cases are technical checks; descriptive summaries only. No testing of fairness, stability, nonzero target, dual-switch sensitivity, historical alternative protocols, bonus eligibility or payment."
+  }
+}

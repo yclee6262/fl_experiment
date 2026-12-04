@@ -47,3 +47,9 @@ python run.py contribution --output-dir outputs/cost-new --limit 1
 ## 結算政策重算
 
 [settlement_policy](settlement_policy/README.md)使用任務 11 的保存分數，比較原影子帳本、固定服務費的影子配置與獎金保留政策。入口 `python run.py settlement-replay --help`。
+
+## 固定交付求解器的整任務角色歸因
+
+[whole_task_roles](whole_task_roles/README.md)從 Task 8 的已保存交付出發，固定原勝出分支，估計錨點、模型及共同移除的端點效果。入口 `python run.py round2-whole-task-roles --help` 執行第二輪選定的 pilot。
+
+[正式 E1–E6](whole_task_roles/formal/README.md)使用固定交付求解器估計整任務角色效果，並獨立驗收非零目標、多起點、求解器重選、查詢等額與起點投影。
