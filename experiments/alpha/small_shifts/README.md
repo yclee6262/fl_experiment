@@ -8,3 +8,5 @@ python -m experiments.baselines.round2_followups.analyze --source NEW_RUN --outp
 ```
 
 保留原模型及固定成員，不重做招募。+0.3 的資格效果依逐案 MSE 及可行性驗證判斷。偏移、模型查詢、原始資料來源與統計分析都可在 [第二輪重現說明](../../baselines/round2_followups/README.md) 審核。
+
+[EU 補充實驗](eu_supplement/README.md)沿用同一批保存模型、資格判定、盲測預測及任務錨點，只新增 EU 搜尋。統計將主要合格聯盟與完整固定名冊分開。

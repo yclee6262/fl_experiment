@@ -27,3 +27,5 @@
 `paired-benchmark`：正式配對決策與資源比較，詳見[baselines/paired_benchmark](baselines/paired_benchmark/README.md)。
 
 `round2-decision` 與 `round2-small-shifts`：重用既有模型的第二輪反推、資格、初始化和求解器比較。另有保存資料的[分析與重現說明](baselines/round2_followups/README.md)。
+
+`rq2-small-offset-eu`：[小幅單一偏移的 EU 補充比較](alpha/small_shifts/eu_supplement/README.md)，沿用原模型、錨點與 U／Q 的交付結果。
