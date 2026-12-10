@@ -1,6 +1,14 @@
-# 協作決策反推與貢獻分潤
+# 聯邦式決策變數反推與貢獻度分潤系統：錨點引導搜尋與角色貢獻評估
 
-本專案保留論文使用的決策流程、FedAvg 比較、十種固定 alpha 初始化、預算招募、角色分潤與評估成本實驗，另保留獨立的 alpha 校正迴圈研究。論文原稿另行管理。
+*A Federated Decision-Variable Inversion and Contribution-Based Profit-Sharing System: Anchor-Guided Search and Role Contribution Assessment*
+
+本專案為上述論文的研究程式與實驗重現入口，包含分散式模型服務、提供者資格審查與招募、錨點引導決策搜尋、模型權重初始化、整任務角色貢獻評估及條件式分潤。
+
+- **RQ1**　錨點引導決策搜尋的品質與資源效益。
+- **RQ2**　模型權重初始化策略與適用條件。
+- **RQ3**　整任務角色貢獻、配置可靠性及條件式結算。
+
+[研究重現指引](REPRODUCIBILITY.md)涵蓋 Level 1 保存結果重建、Level 2 保存模型與研究資料重播、Level 3 完整研究流程重現。[圖表重現索引](THESIS-FIGURE-TABLE-INDEX.tsv)依 184 頁論文定位輸入、程式及驗證狀態。
 
 ## 目錄
 
@@ -14,8 +22,6 @@
 | [tests](tests/README.md) | 保留方法的測試 |
 
 ## 開始使用
-
-論文表圖、保存資料及重播入口見 [研究重現指引](REPRODUCIBILITY.md)。
 
 使用 Python 3.11，安裝 `requirements.txt` 中的依賴，從專案根目錄執行：
 

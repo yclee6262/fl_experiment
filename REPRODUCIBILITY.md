@@ -12,13 +12,28 @@
     python -m pip install -r requirements.txt
     python run.py list
 
-先將交付紀錄的完整 SHA 指派給環境變數 `DELIVERY_SHA`，再執行上述命令。正式交付須待作者將供件 commit 發布。現有可取用公開基準為 `f9d60bf2f0599007c14ab0fd02ccbaaae1cb1549`，第三輪新增入口在供件版本。論文對應研究核准版為 184 頁，圖表見 [完整定位索引](THESIS-FIGURE-TABLE-INDEX.tsv)。各歷史批次使用各自保存的 manifest、來源快照或 commit。
+先將交付紀錄的完整 SHA 指派給環境變數 `DELIVERY_SHA`，再執行上述命令。本地固定標籤為 `thesis-final`。本地可先使用已取得的固定版本，公開 clone 須等作者另行發布 commit 與標籤。現有可取用公開基準為 `f9d60bf2f0599007c14ab0fd02ccbaaae1cb1549`，第三輪新增入口在供件版本。論文對應研究核准版為 184 頁，圖表見 [完整定位索引](THESIS-FIGURE-TABLE-INDEX.tsv)。各歷史批次使用各自保存的 manifest、來源快照或 commit。
 
-依賴見 [requirements.txt](requirements.txt)。本輪離線驗證使用 Apple Silicon arm64、Python 3.11.5、NumPy 1.24.3、SciPy 1.13.1、pandas 2.0.3、Matplotlib 3.7.2、PyTorch 2.2.1。repo 一般環境檔為 NumPy 1.26.4。歷史重播請沿原 manifest 的版本及容差。Level 1 的 CSV 統計只用 Python 標準函式庫，輸出圖形才需 Matplotlib，無需 GPU。本輪未量測完整訓練或搜尋的執行時間。
+依賴見 [requirements.txt](requirements.txt)。本次在 macOS arm64、Python 3.11.9 的獨立 venv 從零安裝，`pip check` 通過。完整解析版本見 [實驗供件驗證環境](project_support/thesis-delivery-environment.txt)。前次隔離驗證沿用 Python 3.11.5、NumPy 1.24.3、SciPy 1.13.1、pandas 2.0.3、Matplotlib 3.7.2 及 PyTorch 2.2.1；本次一般依賴使用 NumPy 1.26.4。保存結果重建的核心 CSV 程式只用 Python 標準函式庫，圖形另外用 Matplotlib，無需 GPU。歷史重播依各批 manifest 的環境與容差。完整訓練或搜尋的執行時間由各批原紀錄說明。
+
+## 各批入口、依賴及計算規模
+
+以下 CLI 從 repo 根執行。完整命令中的新輸出位置與輸入範例參考各 README。相關歷史版本使用各實驗輸出根下的 manifest、獨立驗收與來源快照。實驗費用以原批次保存的 panel 或模型呼叫帳本為準。
+
+| 論文範圍 | 存在的入口與輸入 | 批次、計算及輸出 |
+| --- | --- | --- |
+| §6.2 RQ1 | `python run.py paired-benchmark --help`、`python run.py round2-decision --help`，見 [基準](experiments/baselines/paired_benchmark/README.md)、[兩目標及診斷](experiments/baselines/round2_followups/README.md)、[共享求解器規約](experiments/shared/SOLVER_POLICY.md)。輸入為種子 30000–30029、合成任務規約及對應保存模型。 | 各目標 180 案，D=2/5/10 與兩名冊條件。Task 8 可從生成資料、訓練走至兩分支搜尋。第二目標與敏感度可用保存模型，由執行入口控制批次。輸出 case／models／trace 及配對統計。 |
+| §6.3 RQ2 | `python run.py initialization --help`、`python run.py nonzero-initialization --help`、`python run.py alpha-roles --help`，見 [十法](experiments/alpha/README.md) 與 [偏移補充](experiments/alpha/small_shifts/eu_supplement/README.md)。 | 十法固定聯盟、模型與錨點，各目標及析因各用自己的面板預算、種子和家族。初始化歷史重播可用 `--seeds` 給單 seed。小偏移 EU 用保存 U/Q，正式合格主要樣本 502，固定名冊診斷 540。重播會推論及搜尋。保存結果分析輸出配對區間、權重及成本。 |
+| §§6.4.1–6.4.3 E1–E6 | `python run.py round2-whole-task-formal --help`，見 [正式規約](experiments/contribution/whole_task_roles/formal/README.md)。E3 另需 Task 11 的隊伍與準備紀錄。 | E1/E2 各 180、E3 為 20 隊 600 交付、E4/E5 各 12 案。可選實驗包，正式規約不是任意單案入口。E1–E5 涉及反事實搜尋及模型回覆，不訓練。E6 讀保存端點和投影紀錄，從正式分析入口產出。 |
+| §§6.4.2–6.4.4 W1–W4 | `python -m experiments.contribution.whole_task_roles.offline.run --help`，見 [離線入口](experiments/contribution/whole_task_roles/offline/README.md)。輸入 E1–E6、W 批次、原第二輪配對資料與 N5 摘錄。 | 離線整批，不讀模型推論、無搜尋。輸出配置區間、資源用量、篩選格點與圖。 |
+| 第三輪 R1、R2、I7 | [共同端點、域／秩及結算](experiments/contribution/round3_delivery/README.md)，[I3 錨點品質](experiments/contribution/anchor_quality_integration/README.md)、[末輪 S05](experiments/contribution/displacement_reassessment/README.md)。 | 需要 A03 清冊、E1–E5 存檔、B1/B2/I2 評分、Task 11 及 W3/W4 等指定資料。前向腳本、末輪搜尋與離線腳本分開。無重訓。 |
+| Appendix D–E | [歷史角色](experiments/contribution/README.md)、[校正](experiments/alpha_calibration/README.md)。 | D.1–D.5 各使用原保存軌跡、歷史 LOO/Shapley／成本與固定費影子帳本，各批單案選項依原入口。E 的歷史校正是探索性；依其原資料、規約和種子，完整執行會含模型擬合及搜尋。 |
 
 ## Level 1 — 從保存結果重建
 
-第三輪 Appendix C.6 三張新表使用這三個作者提供的 CSV。檔名、來源與 SHA 見附隨的 F01/F02 manifest。請將三份輸入放到資料取得說明所指的資料夾。新供件 checkout 可執行以下命令。
+從本地供件取得 `level1-f01-f02-fig64-controlled.zip`，先核對交付清冊的 SHA-256，再於乾淨 checkout 根解壓。資料包含下列三份 CSV，以及 Figure 6.4 使用的 `materials/derived_records.jsonl`。執行前請確認輸出資料夾未存在。
+
+    unzip level1-f01-f02-fig64-controlled.zip
 
     python experiments/contribution/reviewer_refinement/rebuild.py \
       --model-arms materials/f01-f02/joined-arms.csv \
@@ -27,7 +42,16 @@
       --output-dir outputs/reviewer_refinement/reconstruction \
       --plot
 
-輸出四份 CSV、manifest.json 及選用的 F01-model-distributions.png。本輪已執行，讀取 4,068 個模型臂及 4,062 個有效錨點臂，另識別 6 個無效錨點臂，模型呼叫數為零。若繪圖環境無權寫入快取，將 MPLCONFIGDIR 指向可寫暫存目錄。若只需 CSV，可省略 --plot。輸出目錄須不存在。
+輸出至 `outputs/reviewer_refinement/reconstruction/`：
+
+| 結果 | 對應論文 |
+| --- | --- |
+| `F01-model-distributions.csv` | Table C.23 評分器符號分布 |
+| `F01-pairwise-agreement.csv` | Table C.24 共同臂的兩兩一致 |
+| `F02-anchor-summaries.csv`、`F02-domain-rank-crosstab.csv` | Table C.25 錨點域分層及秩交叉核對 |
+| `manifest.json`、`F01-model-distributions.png`（選用） | 輸入、計數與符號分布圖 |
+
+本輪已執行，讀取 4,068 個模型臂及 4,062 個有效錨點臂，另識別 6 個無效錨點臂，模型呼叫數為零。若繪圖環境無權寫入快取，將 MPLCONFIGDIR 指向可寫暫存目錄。若只需 CSV，可省略 --plot。輸出目錄須不存在。
 
 | 論文位置 | 指引、所需輸入 | 產物 |
 |---|---|---|
@@ -41,14 +65,17 @@
 
 從作者取得原批次 manifest、data.npz、models.pt 或指定 checkpoint、有效性紀錄及搜尋 trace，依 manifest 還原到 outputs 下的原批次相對目錄。以 E1 的 Task 8 案例為例，輸入位於 outputs/paired_benchmark/task8_formal_v1/seed30000_d2_rho0/，該目錄需有 case.json、data.npz、models.pt 及 best_of_400_trace.json.gz。對應保存反事實為 outputs/round2_whole_task_roles/formal_v1/E1/seed30000_d2_rho0.json.gz。先核模型、trace 與 manifest SHA。如果沒有完整輸入，仍可使用保存結果完成 Level 1。
 
-本輪只驗證 CLI 及上述單案所需路徑。取得整批相符材料後，依正式規約進行重播及前向評估。
+本輪驗證 CLI 及上述代表性案例輸入。
 
     python run.py round2-whole-task-formal --help
     python -m experiments.contribution.whole_task_roles.formal.verify --help
+
+以下命令執行 E1 正式實驗批次，而非僅執行上述代表性案例。執行前須取得整批所需資料。
+
     python run.py round2-whole-task-formal E1 --output-root outputs/round2_whole_task_roles/replay-new
     python -m experiments.contribution.whole_task_roles.formal.verify outputs/round2_whole_task_roles/replay-new/E1
 
-後兩個命令會進行研究運算，本輪未執行。
+E1 批次及其驗證會進行研究運算，本輪僅作指令核對。
 
 ## Level 3 — 完整實驗流程
 
@@ -71,19 +98,20 @@
 
 ### Figure 6.4 權重三元圖
 
-§6.3.1 p.72（PDF 94）使用 `figures/initializer_simplex.pdf`。原繪圖來源為論文 repository 的 `8d87492e88ad2ed8fd0854984d5e8cfa4802d3d3`，以相同內容保留為 [plot_initializer_simplex.py](experiments/alpha/analysis/plot_initializer_simplex.py)。[執行方式](experiments/alpha/analysis/README.md) 使用 Task 5 的 `analysis_verified/derived_records.jsonl`，SHA-256 `ad88bbe4733ba527a4bb18759ad4fb7b6e3408b4e2ed1dea102a7fa03cfcf098`。90 個乾淨案例乘十法。以 Matplotlib 3.7.2 重建並與論文原圖作 150 dpi 像素比對，結果相同。PDF 檔案雜湊可因生成時間等 metadata 不同。重製只讀已保存資料，無模型呼叫。
-
-## 各批入口、依賴及計算規模
-
-以下 CLI 從 repo 根執行。完整命令中的新輸出位置與輸入範例參考各 README。相關歷史版本使用各實驗輸出根下的 manifest、獨立驗收與來源快照。實驗費用以原批次保存的 panel 或模型呼叫帳本為準。
-
-| 論文範圍 | 存在的入口與輸入 | 批次、計算及輸出 |
-| --- | --- | --- |
-| §6.2 RQ1 | `python run.py paired-benchmark --help`、`python run.py round2-decision --help`，見 [基準](experiments/baselines/paired_benchmark/README.md)、[兩目標及診斷](experiments/baselines/round2_followups/README.md)、[共享求解器規約](experiments/shared/SOLVER_POLICY.md)。輸入為種子 30000–30029、合成任務規約及對應保存模型。 | 各目標 180 案，D=2/5/10 與兩名冊條件。Task 8 可從生成資料、訓練走至兩分支搜尋。第二目標與敏感度可用保存模型，由執行入口控制批次。輸出 case／models／trace 及配對統計。 |
-| §6.3 RQ2 | `python run.py initialization --help`、`python run.py nonzero-initialization --help`、`python run.py alpha-roles --help`，見 [十法](experiments/alpha/README.md) 與 [偏移補充](experiments/alpha/small_shifts/eu_supplement/README.md)。 | 十法固定聯盟、模型與錨點，各目標及析因各用自己的面板預算、種子和家族。初始化歷史重播可用 `--seeds` 給單 seed。小偏移 EU 用保存 U/Q，正式合格主要樣本 502，固定名冊診斷 540。重播會推論及搜尋。保存結果分析輸出配對區間、權重及成本。 |
-| §§6.4.1–6.4.3 E1–E6 | `python run.py round2-whole-task-formal --help`，見 [正式規約](experiments/contribution/whole_task_roles/formal/README.md)。E3 另需 Task 11 的隊伍與準備紀錄。 | E1/E2 各 180、E3 為 20 隊 600 交付、E4/E5 各 12 案。可選實驗包，正式規約不是任意單案入口。E1–E5 涉及反事實搜尋及模型回覆，不訓練。E6 讀保存端點和投影紀錄，從正式分析入口產出。 |
-| §§6.4.2–6.4.4 W1–W4 | `python -m experiments.contribution.whole_task_roles.offline.run --help`，見 [離線入口](experiments/contribution/whole_task_roles/offline/README.md)。輸入 E1–E6、W 批次、原第二輪配對資料與 N5 摘錄。 | 離線整批，不讀模型推論、無搜尋。輸出配置區間、資源用量、篩選格點與圖。 |
-| 第三輪 R1、R2、I7 | [共同端點、域／秩及結算](experiments/contribution/round3_delivery/README.md)，[I3 錨點品質](experiments/contribution/anchor_quality_integration/README.md)、[末輪 S05](experiments/contribution/displacement_reassessment/README.md)。 | 需要 A03 清冊、E1–E5 存檔、B1/B2/I2 評分、Task 11 及 W3/W4 等指定資料。前向腳本、末輪搜尋與離線腳本分開。無重訓。 |
-| Appendix D–E | [歷史角色](experiments/contribution/README.md)、[校正](experiments/alpha_calibration/README.md)。 | D.1–D.5 各使用原保存軌跡、歷史 LOO/Shapley／成本與固定費影子帳本，各批單案選項依原入口。E 的歷史校正是探索性；依其原資料、規約和種子，完整執行會含模型擬合及搜尋。 |
+§6.3.1 p.72（PDF 94）使用 `figures/initializer_simplex.pdf`。原繪圖來源為論文 repository 的 `8d87492e88ad2ed8fd0854984d5e8cfa4802d3d3`，以相同內容保留為 [plot_initializer_simplex.py](experiments/alpha/analysis/plot_initializer_simplex.py)。[執行方式](experiments/alpha/analysis/README.md) 使用 Task 5 的 `analysis_verified/derived_records.jsonl`，SHA-256 `ad88bbe4733ba527a4bb18759ad4fb7b6e3408b4e2ed1dea102a7fa03cfcf098`。90 個乾淨案例乘十法。在前次受控環境中以 Matplotlib 3.7.2 重建並與論文原圖作 150 dpi 像素比對，結果相同。PDF 檔案雜湊可因生成時間等 metadata 不同。重製只讀已保存資料，無模型呼叫。
 
 Level 2/3 的本輪驗證只涵蓋列明的入口、參數及代表輸入。新的資料或不同套件版本可能改變搜尋路徑。模型權重、含序列化物件的 checkpoint 及完整 trace 只從作者確認來源取得，先驗證雜湊。
+
+
+## 驗證狀態
+
+| 項目 | 狀態 |
+| --- | --- |
+| 全新 Python 3.11 環境、requirements.txt、基本 CLI | 已安裝、pip check 及 CLI 通過。實際環境見上方清冊。 |
+| 四份 CSV 與 manifest | 從 Level 1 資料包實際重建，與核准保存證據逐檔相同。 |
+| F01 統計圖 | 已實際重建；新 wheel 與前次環境的 PNG 像素略有差異，輸入與四份統計表一致。 |
+| Figure 6.4 | 已用原繪圖程式及保存資料重製並完成 150 dpi 影像比對。 |
+| Level 2、Level 3 | COMMAND / INPUT CHECKED。核指令及代表性輸入。 |
+| 其他歷史圖表 | 依圖表索引追溯凍結來源，未全面重製。 |
+| 外部收件者下載及資料權限 | PENDING EXTERNAL DELIVERY。 |
+| 原始實驗、模型查詢及訓練 | 本輪無執行。 |
