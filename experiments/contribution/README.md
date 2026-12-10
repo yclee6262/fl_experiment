@@ -53,3 +53,19 @@ python run.py contribution --output-dir outputs/cost-new --limit 1
 [whole_task_roles](whole_task_roles/README.md)從 Task 8 的已保存交付出發，固定原勝出分支，估計錨點、模型及共同移除的端點效果。入口 `python run.py round2-whole-task-roles --help` 執行第二輪選定的 pilot。
 
 [正式 E1–E6](whole_task_roles/formal/README.md)使用固定交付求解器估計整任務角色效果，並獨立驗收非零目標、多起點、求解器重選、查詢等額與起點投影。
+
+## 保存路徑的位移扣除補充
+
+[displacement_reassessment](displacement_reassessment/README.md)核對係數端點的位移可識別性，並以保存軌跡比較方向累積位移、末輪角色重算及方向投影。內含獨立的末輪候選清冊，入口只做離線核對與端點評分。
+
+## 錨點可觀察品質與任務貢獻
+
+[anchor_quality_integration](anchor_quality_integration/README.md)重用正式 E1–E3 的錨點回覆及整任務端點，分開呈現錨點適配、幾何與任務貢獻。External-U 前向稽核只涵蓋已凍結的 E1/E2 子樣本。
+
+## 第三輪審查補充統計
+
+[reviewer_refinement](reviewer_refinement/README.md) 由保存端點及秩查核重建第三輪評分器、錨點附表，評分沿用保存結果。
+
+## 第三輪共同端點與結算
+
+[凍結端點重評、域／秩分析與達成試算](round3_delivery/README.md) 說明原有 B1、B2、I2 與 I7 的輸入及重現入口。

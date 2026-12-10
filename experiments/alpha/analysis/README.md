@@ -33,3 +33,13 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.alpha.analysis.an
 必須有三批完成的 `float32_slsqp_v1` 結果。程式拒絕既有輸出資料夾；由保存 X 衍生真值至 `derived_records.jsonl`，不改寫原資料。輸出含80列分方法／情境／指標摘要、原12對與SE/QU17對及45對探索family的完整配對區間、pooled/truth方向一致率與Spearman、歷史差異及270個評估器的MSE/RMSE與樣本數。所有bootstrap以90個seed為單位共同重抽200000次；不稱獨立確認或等效。
 
 `truth_paired_intervals.pdf` 呈現九法相對U的真值誤差差值。程式可核對完整覆蓋、alpha及來源hash；原模型端點重算由上層 `revised_initialization/validate.py` 驗收。
+
+## 論文 Figure 6.4
+
+從 repo 根執行，先建立獨立的新輸出資料夾：
+
+```sh
+python experiments/alpha/analysis/plot_initializer_simplex.py   outputs/alpha_initialization_revised/task5_20261123/analysis_verified/derived_records.jsonl   outputs/simplex-rebuild/initializer_simplex.pdf
+```
+
+輸入為 Task 5 經驗收的逐案 JSONL。只使用 90 個配對乾淨種子及十種規則，檢查提供者 1、2、20 與保存真值誤差，再依原圖設定統計重合權重點。全程只使用保存資料。論文保存圖及 150 dpi 重製的像素比對見主重現指引。

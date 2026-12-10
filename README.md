@@ -15,6 +15,8 @@
 
 ## 開始使用
 
+論文表圖、保存資料及重播入口見 [研究重現指引](REPRODUCIBILITY.md)。
+
 使用 Python 3.11，安裝 `requirements.txt` 中的依賴，從專案根目錄執行：
 
 ```sh

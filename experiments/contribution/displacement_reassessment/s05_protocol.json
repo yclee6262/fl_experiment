@@ -1,0 +1,17 @@
+{
+  "id": "I2-H-F-S05",
+  "case_source": "outputs/displacement_reassessment/i2-h-s-20261208/S05-frozen-12.json",
+  "cases": 12,
+  "panel_cap_per_arm": 32,
+  "stage_caps_model_calls": {"replay": 1536, "counterfactual": 16512, "scoring": 816},
+  "total_cap_model_calls": 18864,
+  "scope": "Frozen final accepted update of the original direction winner, no earlier or successor rounds",
+  "same_round": "Original start, mode, requested eta, distance/difference/gradient rules and strict first improvement, at most ten attempts",
+  "acceptance": {"point_inf_atol": 1e-8, "loss_atol": 1e-10, "exact_float32_wire": true, "same_attempt": true},
+  "roles": {"A": "remove anchor, keep models", "M": "keep anchors, remove model", "J": "remove both"},
+  "domain": "Keep original x_t; box intersect affine span of x_t and retained anchors; no start projection",
+  "scoring": ["truth", "full", "pooled"],
+  "scoring_reuse": "One query per model and float32 point within fixed-endpoint scoring of one case. Existing whole-task endpoint scores reused.",
+  "analysis": {"zero_tolerance": 1e-10, "allocate": "positive signed scores normalized, full reserve if none, absent when incomplete", "combined": "Equal role-pool weight and separate reserve coordinates; arithmetic mean of A and M TV", "J": "diagnostic only"},
+  "failure": "Retain failed replay and skip its role searches; continue other frozen cases. No case replacement, retry, projection or threshold change."
+}
