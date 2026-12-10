@@ -6,13 +6,13 @@
 
     git clone https://github.com/yclee6262/fl_experiment.git
     cd fl_experiment
-    git checkout --detach <delivery-sha>
+    git checkout --detach "$DELIVERY_SHA"
     python3.11 -m venv .venv
     . .venv/bin/activate
     python -m pip install -r requirements.txt
     python run.py list
 
-以交付紀錄的完整 SHA 取代 `<delivery-sha>`。正式交付須待作者將供件 commit 發布。現有可取用公開基準為 `f9d60bf2f0599007c14ab0fd02ccbaaae1cb1549`，第三輪新增入口在供件版本。論文對應研究核准版為 184 頁，圖表見 [完整定位索引](THESIS-FIGURE-TABLE-INDEX.tsv)。各歷史批次使用各自保存的 manifest、來源快照或 commit。
+先將交付紀錄的完整 SHA 指派給環境變數 `DELIVERY_SHA`，再執行上述命令。正式交付須待作者將供件 commit 發布。現有可取用公開基準為 `f9d60bf2f0599007c14ab0fd02ccbaaae1cb1549`，第三輪新增入口在供件版本。論文對應研究核准版為 184 頁，圖表見 [完整定位索引](THESIS-FIGURE-TABLE-INDEX.tsv)。各歷史批次使用各自保存的 manifest、來源快照或 commit。
 
 依賴見 [requirements.txt](requirements.txt)。本輪離線驗證使用 Apple Silicon arm64、Python 3.11.5、NumPy 1.24.3、SciPy 1.13.1、pandas 2.0.3、Matplotlib 3.7.2、PyTorch 2.2.1。repo 一般環境檔為 NumPy 1.26.4。歷史重播請沿原 manifest 的版本及容差。Level 1 的 CSV 統計只用 Python 標準函式庫，輸出圖形才需 Matplotlib，無需 GPU。本輪未量測完整訓練或搜尋的執行時間。
 
