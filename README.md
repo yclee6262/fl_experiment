@@ -1,5 +1,7 @@
 # 聯邦式決策變數反推與貢獻度分潤系統：錨點引導搜尋與角色貢獻評估
 
+[論文 v5（190 頁）第四輪 RQ3 實驗及重現指南](experiments/contribution/round4_evaluation/README.md) ｜ `python run.py round4 --help`。C 批請使用專屬環境。
+
 *A Federated Decision-Variable Inversion and Contribution-Based Profit-Sharing System: Anchor-Guided Search and Role Contribution Assessment*
 
 本專案為上述論文的研究程式與實驗重現入口，包含分散式模型服務、提供者資格審查與招募、錨點引導決策搜尋、模型權重初始化、整任務角色貢獻評估及條件式分潤。

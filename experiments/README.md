@@ -1,5 +1,7 @@
 # 實驗入口
 
+[論文 v5（190 頁）第四輪 RQ3 實驗及重現指南](contribution/round4_evaluation/README.md) ｜ `python run.py round4 --help`。C 批請使用專屬環境。
+
 從專案根目錄執行 `python run.py <入口> [參數]`。輸出使用新資料夾。
 
 | 入口 | 用途 | 詳細說明 |

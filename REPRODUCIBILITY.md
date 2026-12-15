@@ -1,5 +1,7 @@
 # 碩士論文研究重現指引
 
+[論文 v5（190 頁）第四輪 RQ3 實驗及重現指南](experiments/contribution/round4_evaluation/README.md) ｜ `python run.py round4 --help`。C 批請使用專屬環境。
+
 程式入口是 [fl_experiment](https://github.com/yclee6262/fl_experiment)。論文 LaTeX、研究證據索引及作者驗收由作者另外管理。GitHub 的程式版本不含完整逐案資料與模型。
 
 ## 取得程式及環境
