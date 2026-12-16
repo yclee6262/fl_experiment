@@ -7,6 +7,7 @@ from project_support.legacy import prepare
 
 ROOT = Path(__file__).resolve().parent
 ENTRIES = {
+    'round5': 'experiments/contribution/round5_reproduction/run.py',
     'round4': 'experiments/contribution/round4_evaluation/run.py',
     'settlement-replay': 'experiments/contribution/settlement_policy/replay.py',
     'start-stability': 'experiments/contribution/start_stability/run.py',
@@ -44,7 +45,7 @@ def main():
     entry = sys.argv[1]
     if entry not in ENTRIES:
         raise SystemExit(f'Unknown entry: {entry}. Run python run.py list.')
-    if entry != 'round4':
+    if entry not in {'round4','round5'}:
         prepare()
     os.chdir(ROOT)
     script = ROOT / ENTRIES[entry]
