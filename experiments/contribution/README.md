@@ -1,5 +1,7 @@
 # 角色、分潤與成本
 
+[論文 v6 核心與全篇結果重現（Git 程式＋單一資料包）](round5_reproduction/README.md) · `python run.py round5 --help`
+
 [論文 v5（190 頁）第四輪 RQ3 實驗及重現指南](round4_evaluation/README.md) ｜ `python run.py round4 --help`。C 批請使用專屬環境。
 
 ```sh
