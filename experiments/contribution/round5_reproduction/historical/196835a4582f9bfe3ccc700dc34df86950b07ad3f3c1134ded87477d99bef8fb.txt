@@ -1,0 +1,154 @@
+"""Read verified A endpoints and use the B02/B03 panels to score them offline."""
+import argparse
+from collections import Counter, defaultdict
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+import torch
+
+
+def digest(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("round3", "experiment", "output"):
+        parser.add_argument(f"--{arg}",type=Path,required=True)
+    args = parser.parse_args()
+    root, repo, out = args.round3, args.experiment, args.output
+    sources = root/"results/R3-B1"
+    forward = root/"results/R3-B2/forward"
+    formal = repo/"outputs/round2_whole_task_roles/formal_v1"
+    freeze = {}
+    def register(path, expected=None):
+        value = digest(path)
+        assert expected is None or value == expected, path
+        prefix, relative = ("round3",path.relative_to(root)) if path.is_relative_to(root) else (
+            "experiment",path.relative_to(repo))
+        freeze[f"{prefix}/{relative}"] = value
+
+    registration = json.loads((sources/"manifest.json").read_text())
+    previous = json.loads((forward/"manifest.json").read_text())
+    geometry = sources/"B05-arms.csv"
+    register(geometry,registration["results"][geometry.name])
+    register(sources/"manifest.json")
+    register(forward/"manifest.json")
+    for name in ("frozen-cases.csv","prediction-cache.csv"):
+        register(forward/name,previous["outputs"][name])
+    register(root/"scripts/r3_b2_forward.py",previous["script_sha256"])
+    lib = repo/"core/models.py"
+    register(lib,previous["inputs"][str(lib.resolve())])
+    sys.path[:0] = [str(repo),str(root/"scripts")]
+    from core.models import PretrainedModel
+    from r3_b2_forward import evaluate, point_key, fingerprint, h
+
+    plans = pd.read_csv(forward/"frozen-cases.csv",keep_default_na=False).set_index(["package","key"],verify_integrity=True)
+    cached = pd.read_csv(forward/"prediction-cache.csv",float_precision="round_trip").set_index(
+        ["checkpoint","model_id","wire_sha256"],verify_integrity=True).prediction.to_dict()
+    source = pd.read_csv(geometry,float_precision="round_trip")
+    keep = source[source.status.eq("valid")]
+    assert len(keep) == 4062
+    pending = defaultdict(lambda: defaultdict(dict))
+    checkpoints = {}
+    logical = Counter()
+    fresh = Counter()
+    requested = defaultdict(set)
+    pairs = []
+    for pkg, frame in keep.groupby("package"):
+        manifest = formal/pkg/"manifest.json"
+        register(manifest,registration["sources"][str(manifest.relative_to(repo))])
+        hashes = json.loads(manifest.read_text())["outputs"]
+        for key, group in frame.groupby("key"):
+            path = formal/pkg/(key+".json.gz")
+            register(path,hashes[key])
+            with gzip.open(path,mode="rt") as stream:
+                case = json.load(stream)
+            plan = plans.loc[(pkg,key)]
+            assert case["target"] == plan.target and case["dimension"] == plan.dimension
+            orig = case["endpoint"]
+            target = case["target"]
+            members = {x["owner"]:x["roles"]["anchor"] for x in case["roles"]}
+            ids = [int(value) for value in plan.provider_ids.split(",")] if plan.provider_ids else []
+            assert len(ids) == plan.panel_size
+            assert not set(ids).intersection(case["roster"])
+            for row in group.to_dict("records"):
+                arm = members[row["owner"]]
+                assert arm["status"] == "valid"
+                changed = arm["search"]["X"]
+                base_loss = float(abs(h(orig)-target))
+                new_loss = float(abs(h(changed)-target))
+                row.update(K=len(members),pool=f"{pkg}/{key}",truth=new_loss-base_loss,
+                           original_true_error=base_loss,removed_true_error=new_loss,
+                           external_name=plan.evaluator,external_reason="" if ids else str(plan.reason))
+                row["seed_block"] = f"{'Task11' if pkg=='E3' else 'Task8'}/{row['seed']}"
+                keys = []
+                if ids:
+                    ck = plan.checkpoint
+                    checkpoints[ck] = plan.checkpoint_sha256,pkg=="E3",case["dimension"]
+                    for mid in ids:
+                        endpoints = []
+                        for x in (orig,changed):
+                            wire = point_key(x,case["dimension"])
+                            identifier = ck,mid,fingerprint(wire)
+                            requested[pkg].add(identifier)
+                            logical[pkg] += 1
+                            if identifier not in cached:
+                                pending[ck][mid][identifier[2]] = (wire,pkg)
+                            endpoints.append(identifier)
+                        keys.append(endpoints)
+                pairs.append((row,keys))
+    torch.set_num_threads(1)
+    predictions = dict(cached)
+    batches = Counter()
+    extra_rows = []
+    for ck, models in sorted(pending.items()):
+        expected, pooled, dimension = checkpoints[ck]
+        register(repo/ck,expected)
+        state = torch.load(repo/ck,map_location="cpu",weights_only=True)
+        for mid, targets in sorted(models.items()):
+            model = PretrainedModel(dimension)
+            model.load_state_dict(state["state_dict"] if pooled else state["local_states"][mid-1],strict=True)
+            model.eval()
+            points = np.stack([np.frombuffer(wire,dtype="<f4") for wire,_ in targets.values()])
+            values, calls = evaluate(model,points)
+            assert np.isfinite(values).all()
+            batches["E3" if pooled else "E1/E2"] += calls
+            for (fingerprint_value, (_,pkg)), value in zip(targets.items(),values,strict=True):
+                fresh[pkg] += 1
+                predictions[ck,mid,fingerprint_value] = value
+                extra_rows.append(dict(checkpoint=ck,model_id=mid,wire_sha256=fingerprint_value,prediction=value))
+    output = []
+    for row, keys in pairs:
+        if keys:
+            old,new = zip(*[(abs(predictions[a]-row["target"]),abs(predictions[b]-row["target"]))
+                            for a,b in keys])
+            row["external"] = float(np.mean(new)-np.mean(old))
+        else:
+            row["external"] = np.nan
+        output.append(row)
+    table=pd.DataFrame(output)
+    counts=table.groupby("package").external.count().to_dict()
+    assert counts == {"E1":827,"E2":826,"E3":2395}, counts
+    assert len(extra_rows) == sum(fresh.values())
+    out.mkdir(parents=True,exist_ok=True)
+    table.to_csv(out/"anchor-scores.csv",index=False)
+    pd.DataFrame(extra_rows).to_csv(out/"new-a-predictions.csv",index=False)
+    cost = {"logical_by_package":dict(logical), "unique_requests_total":len(set.union(*requested.values())),
+            "cached_unique_reuse":len(set.union(*requested.values()).intersection(cached)),
+            "new_unique_predictions":len(extra_rows),"new_batches":dict(batches),"external_scores":counts}
+    assert cost["unique_requests_total"]==cost["cached_unique_reuse"]+cost["new_unique_predictions"]
+    (out/"inference-manifest.json").write_text(json.dumps(dict(inputs=freeze,cost=cost,
+        code_sha256=digest(Path(__file__)),torch=torch.__version__,
+        scope="Frozen A endpoints only. No training, solver execution, or held-out rerun."),indent=2)+"\n")
+    print(cost)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,107 @@
+"""Join matching archived directional deliveries and compare their distinct estimands."""
+import argparse
+from itertools import combinations
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from i2h_archived_reassessment import TAU,difference,load,sha,shares,sign,summary
+
+
+def run(a):
+    read=lambda path:pd.read_csv(path,float_precision='round_trip')
+    inv=read(a.legacy/'legacy-task11-cases.csv')
+    scope=set(inv.loc[inv.same_directional_candidate&inv.same_roster,'case'])
+    hist=read(a.legacy/'legacy-task11-scores.csv')
+    hist=hist[hist.case.isin(scope)&hist.method.isin(['L1','L3','L5','All'])]
+    rg=read(a.projection/'projection-scores.csv')
+    route=rg[rg.package.eq('E3')&rg.key.isin(scope)].rename(columns={'key':'case'})
+    assert route.case.nunique()==len(scope)==50
+    baseA=read(a.round3/'results/R2-anchor-supplement/anchor-scores.csv')
+    baseM=read(a.round3/'results/R3-B2/comparison/joined-arms.csv')
+    baseA=baseA[baseA.package.eq('E3')].set_index(['key','owner'])
+    baseM=baseM[baseM.package.eq('E3')].set_index(['key','owner'])
+    formal=a.experiment/'outputs/round2_whole_task_roles/formal_v1/E3'
+    arc=a.experiment/'outputs/contribution_start_stability/task11_formal_v1'
+    registered=load(arc/'manifest.json')
+    sources=registered['input_sha256']
+    formal_sources=load(formal/'manifest.json')['registration']['sources_sha256']
+    records=[]; misses=[]
+    for key in sorted(scope):
+        src=formal/(key+'.json.gz')
+        d=load(src)
+        old_path=arc/d['team']/f"T{d['target']}"/f"r{d['r']}_w{d['w']}.json.gz"
+        md=dict(cohort=d['scenario'],target=d['target'],case=key,team=d['team'],seed=d['seed'],r=d['r'],w=d['w'])
+        assert old_path.is_file()
+        # The Task 11 preparation and formal job use the same archived model; check the formal frozen registration.
+        ck=Path(d['model'])
+        assert str(ck) in sources
+        alt=str(ck.relative_to(a.experiment)) if ck.is_absolute() else str(ck)
+        assert sources[str(ck)]==formal_sources.get(str(ck),formal_sources.get(alt))==sha(ck)
+        for role,version in [('A',baseA),('M',baseM),('J',None)]:
+            if role in ('A','M'):
+                v=version.loc[key].reindex(d['roster'])
+                if v.truth.isna().any():
+                    misses.append(dict(case=key,role=role,reason='formal score incomplete'))
+                    continue
+                scores=v[['full','peer','truth']].to_numpy()
+            else:
+                from i2h_archived_reassessment import truth
+                jj=[x['roles']['joint'] for x in d['roles']]
+                if not all(x['status']=='valid' for x in jj):
+                    misses.append(dict(case=key,role=role,reason='formal score incomplete'))
+                    continue
+                scores=np.array([[x['scores']['full_delta'],x['scores']['peer_delta'],
+                                  truth(x['search']['X'],d['target'])-truth(d['endpoint'],d['target'])] for x in jj])
+            for owner,v in zip(d['roster'],scores,strict=True):
+                records.extend(dict(**md,owner=owner,role=role,method='Whole_role',judge=j,score=x)
+                              for j,x in zip(['full','peer','truth'],v,strict=True))
+    formal_df=pd.DataFrame(records)
+    bounds=pd.concat([hist,formal_df,route]).drop(columns=['rounds'],errors='ignore')
+    pairs=[]
+    for (key,role),g in bounds.groupby(['case','role']):
+        wide=g.pivot(index='owner',columns=['method','judge'],values='score')
+        for method,j in wide.columns:
+            references=[('Whole_role','truth'),('Whole_role','peer'),(method,'truth')]
+            if role=='A': references.append(('projection','truth'))
+            for rr,rj in set(references):
+                if (rr,rj) in wide.columns and (rr,rj)!=(method,j):
+                    v,z=wide[method,j],wide[rr,rj]
+                    if np.isfinite(v).all() and np.isfinite(z).all():
+                        pairs.append(dict(case=key,role=role,method=method,judge=j,ref=rr,ref_judge=rj,
+                                          cohort=g.cohort.iloc[0],target=g.target.iloc[0],seed=g.seed.iloc[0],**difference(v.to_numpy(),z.to_numpy())))
+    a.output.mkdir(parents=True,exist_ok=False)
+    grouped=[]
+    for (team,target,role),g in bounds.groupby(['team','target','role']):
+        for judge in ['truth','peer','full','F','pooled']:
+            f=g[g.judge.eq(judge)]
+            if f.empty:continue
+            values={method:x.pivot(index='case',columns='owner',values='score') for method,x in f.groupby('method')}
+            # Pair starts within the exact same case population for a historical-versus-current comparison.
+            if judge in ('truth','peer','full'):
+                vv=set.intersection(*(set(x.index) for x in values.values()))
+            else:
+                vv=set.union(*(set(x.index) for x in values.values()))
+            keys=sorted(vv)
+            if len(keys)<2:continue
+            i,j=np.array(list(combinations(range(len(keys)),2))).T
+            for m,x in values.items():
+                v=x.reindex(keys).to_numpy()
+                valid=np.isfinite(v).all(-1)
+                s=shares(v)
+                ok=valid[i]&valid[j]
+                tv=abs(s[i[ok]]-s[j[ok]]).sum(1)/2
+                grouped.append(dict(team=team,target=target,role=role,judge=judge,method=m,
+                                    starts=int(valid.sum()),pairs=len(tv),tv=tv.mean(),delta20=(tv<=.2).mean(),delta50=(tv<=.5).mean(),
+                                    set_change=((v[i[ok]]>TAU)!=(v[j[ok]]>TAU)).any(1).mean()))
+    for name,data in [('matched-directional-scores',bounds),('matched-directional-summary',summary(bounds)),
+                      ('matched-directional-pairs',pd.DataFrame(pairs)),('matched-directional-stability',pd.DataFrame(grouped)),
+                      ('matched-directional-missing',pd.DataFrame(misses))]:
+        data.to_csv(a.output/(name+'.csv'),index=False,na_rep='N/A')
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ('experiment','round3','legacy','projection','output'):
+        p.add_argument('--'+name,type=Path,required=True)
+    run(p.parse_args())

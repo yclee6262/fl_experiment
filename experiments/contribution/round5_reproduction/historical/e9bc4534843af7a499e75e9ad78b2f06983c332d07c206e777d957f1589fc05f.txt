@@ -1,0 +1,47 @@
+"""Compare mixed role aggregations with identical start selections and budget."""
+import argparse
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+from r3_settlement_stability import cube,config,JUDGES,METHODS,DELTAS,tv
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ('experiment','round3','output'):
+        p.add_argument('--'+k,type=Path,required=True)
+    a=p.parse_args()
+    sys.path.insert(0,str(a.experiment))
+    from experiments.contribution.whole_task_roles.formal.statistics import allocate,grid
+    stage=a.experiment/'outputs/round2_revision/stage4_v1'
+    data=cube(a.round3,stage)
+    rows=[]
+    for (c,t),teams in data.items():
+        for m in (1,3,5):
+            ix,l,r=grid(m)
+            for team, scores in teams:
+                pool=[config(scores['peer'],ix,method,allocate)[1] for method in METHODS]
+                for i,j in ((0,1),(1,0)):
+                    A=pool[i][:,0]
+                    M=pool[j][:,1]
+                    da,dm=tv(A[l],A[r]),tv(M[l],M[r])
+                    common=np.isfinite(da)&np.isfinite(dm)
+                    da,dm=da[common],dm[common]
+                    for delta in (.1,.2,.5):
+                        ap,mp=da<=delta,dm<=delta
+                        rows.append(dict(cohort=c,target=t,team=team,m=m,anchor_method=METHODS[i],model_method=METHODS[j],
+                                         delta=delta,pairs=len(da),anchor_pass=ap.mean(),model_pass=mp.mean(),
+                                         joint_pass=(ap&mp).mean(),anchor_only=(ap&~mp).mean(),
+                                         model_only=(~ap&mp).mean(),neither=(~ap&~mp).mean()))
+    df=pd.DataFrame(rows)
+    df.to_csv(a.output/'mixed-role-aggregation-teams.csv',index=False)
+    df.groupby(['cohort','target','m','anchor_method','model_method','delta'],as_index=False).agg(
+        pairs=('pairs','sum'),anchor_pass=('anchor_pass','mean'),model_pass=('model_pass','mean'),
+        joint_pass=('joint_pass','mean'),anchor_only=('anchor_only','mean'),model_only=('model_only','mean'),
+        neither=('neither','mean')).to_csv(a.output/'mixed-role-aggregation.csv',index=False)
+
+
+if __name__=='__main__':
+    main()

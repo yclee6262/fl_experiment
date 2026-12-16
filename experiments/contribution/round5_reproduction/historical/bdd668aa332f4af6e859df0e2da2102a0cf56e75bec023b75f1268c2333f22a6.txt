@@ -1,0 +1,81 @@
+"""Visual summaries for I2-H; draw only comparisons with marked estimands."""
+import argparse
+from pathlib import Path
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+import numpy as np
+import pandas as pd
+
+COLORS=['#2B718A','#A3553A','#66833D']
+ROLES=['A','M','J']
+
+
+def save(fig,path):
+    for ext in ('.pdf','.png'):
+        fig.savefig(path.with_suffix(ext),dpi=157,metadata={'CreationDate':None} if ext=='.pdf' else None)
+    plt.close(fig)
+
+
+def run(a):
+    cover=pd.read_csv(a.data/'projection-coverage.csv')
+    common=pd.read_csv(a.data/'matched-directional-pairs.csv')
+    proj=pd.read_csv(a.data/'projection-comparisons.csv')
+    legacy=pd.read_csv(a.data/'legacy-start-stability-team.csv')
+    joint=pd.read_csv(a.data/'legacy-joint-stability-team.csv')
+    fig,ax=plt.subplots(1,3,figsize=(15,4),layout='constrained')
+    for i,(pkg,g) in enumerate(cover.groupby('package')):
+        for j,(value,label,col) in enumerate([((g.actual_solver=='custom').mean(),'Directional winner',COLORS[0]),
+            ((g.reason=='ok').mean(),'Delivery-aligned & verified',COLORS[1])]):
+            ax[0].bar(i+(j-.5)*.29,value,width=.27,color=col,label=label if i==0 else None)
+    ax[0].set(xticks=range(3),xticklabels=['E1','E2','E3'],title='Applicability among all tasks')
+    ax[0].text(1.14,.014,'Path not\nverified',ha='center',va='bottom',fontsize=8,color='#823F2C')
+    ax[0].legend(frameon=False,fontsize=8)
+    x=common.query('ref=="Whole_role" and ref_judge=="truth" and judge=="truth"')
+    for idx,role in enumerate(ROLES):
+        row=x[x.role.eq(role)].groupby('method').tv.mean().reindex(['L1','L3','L5','All','projection'])
+        ax[1].bar(np.arange(5)+(idx-1)*.245,row,width=.23,color=COLORS[idx],label=role)
+    ax[1].set(xticks=range(5),xticklabels=['Last 1','Last 3','Last 5','All rounds','Projection'],
+              title='TV to whole-task truth allocation',xlabel='50 matched directional deliveries')
+    ax[1].tick_params(axis='x',labelrotation=23)
+    ax[1].legend(loc='upper right',frameon=False,title='Role')
+    rank=[('E1','External-U'),('E3','pooled'),('Legacy20','pooled')]
+    for i,(pkg,judge) in enumerate(rank):
+        g=proj[proj.package.eq(pkg)&proj.reference.eq('same_projection_truth')]
+        for j,(method,color) in enumerate([('F',COLORS[0]),(judge,COLORS[2])]):
+            z=g[g.judge.eq(method)]
+            ax[2].bar(i+(j-.5)*.29,z.tv.mean(),width=.27,color=color,label=('Search F' if j==0 else 'External / pooled') if i==0 else None)
+    ax[2].set(xticks=range(3),xticklabels=['E1 · 7','E3 · 52','Legacy · 20'],title='TV to truth-scored projection',xlabel='Same projection rule, different loss evaluator')
+    ax[2].legend(frameon=False,fontsize=8)
+    for p in ax:
+        p.yaxis.set_major_formatter(PercentFormatter(1))
+        p.set_ylim(0,.85)
+        p.spines[['top','right']].set_visible(False)
+        p.grid(axis='y',alpha=.15)
+    save(fig,a.figures/'01-applicability-and-estimands')
+
+    fig,ax=plt.subplots(1,2,figsize=(10,4),layout='constrained')
+    cols=['L1','L3','L5','All']
+    z=legacy[legacy.judge.eq('peer')].groupby(['method','role']).tv.mean()
+    for c,role in zip(COLORS,ROLES):
+        ax[0].plot(range(4),z.xs(role,level='role').loc[cols],color=c,marker='o',label=role)
+    ax[0].set(title='Mean allocation TV across starts');ax[0].legend(frameon=False,title='Role')
+    z=joint[joint.judge.eq('peer')].groupby('method')[['joint20','joint50']].mean().loc[cols]
+    for i,col in enumerate(z):
+        ax[1].plot(range(4),z[col],marker='o',color=COLORS[i],label=f'{20 if i==0 else 50}% per pool')
+    ax[1].set(title='Dual-pool joint agreement')
+    ax[1].legend(frameon=False)
+    for i,p in enumerate(ax):
+        p.set(xticks=range(4),xticklabels=['Last 1','Last 3','Last 5','All rounds'],ylim=(0,.85 if i==0 else .2))
+        p.yaxis.set_major_formatter(PercentFormatter(1));p.grid(axis='y',alpha=.15)
+        p.spines[['top','right']].set_visible(False)
+    fig.suptitle('Legacy Task 11 · 20 teams × 2 targets × 15 starts · peer scoring')
+    save(fig,a.figures/'02-historical-horizon-and-stability')
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('data',type=Path)
+    p.add_argument('figures',type=Path)
+    run(p.parse_args())

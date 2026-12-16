@@ -1,0 +1,53 @@
+"""Draw cohort-specific external anchor scorer comparisons from summary CSVs."""
+import argparse
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+import numpy as np
+import pandas as pd
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("results", type=Path)
+    cli.add_argument("figures", type=Path)
+    args = cli.parse_args()
+    scores=pd.read_csv(args.results/"evaluator-metrics.csv")
+    pools=pd.read_csv(args.results/"shadow-summary.csv")
+    fig, axes = plt.subplots(2,2,figsize=(10,6.9),layout="constrained")
+    methods=["full","peer","external"]
+    colors=["#A35E45","#36769E","#137E66"]
+    labels=["Full panel","Peer-only","External"]
+    for box,cohort in enumerate(["E1/E2/unselected","E3/pooled"]):
+        s=scores[scores.cohort.eq(cohort)&scores.package.eq("all")].pivot(index="geometry",columns="evaluator",values="agreement")
+        q=pools[pools.cohort.eq(cohort)&pools.package.eq("all")].set_index("evaluator")
+        ax=axes[0,box]
+        for i,judge in enumerate(methods):
+            y=np.arange(2)+(i-1)*.24
+            vals=s.loc[["equivalent_within_tolerance","proper_box_subset"],judge]
+            ax.barh(y,vals,height=.2,color=colors[i],label=labels[i])
+            for xloc,yloc in zip(vals,y): ax.text(xloc+.012,yloc,f"{xloc:.1%}",va="center",fontsize=8)
+        ax.set(title=f"{cohort}: sign agreement",yticks=[0,1],yticklabels=["Same domain","Strict subset"])
+        if box == 0:
+            handles, names = ax.get_legend_handles_labels()
+            fig.legend(handles, names, loc="outside upper center", ncol=3, frameon=False)
+        ax=axes[1,box]
+        vals=q.loc[methods,"mean_tv_truth"]
+        ax.barh(labels,vals,color=colors)
+        for i,v in enumerate(vals): ax.text(v+.012,i,f"{v:.1%}",va="center",fontsize=8)
+        ax.set(title=f"Mean reserve-inclusive TV to truth ({q.pools.iloc[0]} pools)")
+    for ax in axes.flat:
+        ax.set_xlim(0,1)
+        ax.invert_yaxis()
+        ax.xaxis.set_major_formatter(PercentFormatter(1))
+        ax.spines[["top","right"]].set_visible(False)
+    args.figures.mkdir(parents=True,exist_ok=True)
+    fig.savefig(args.figures/"R2-external-anchor-evaluators.pdf",metadata={"CreationDate":None})
+    fig.savefig(args.figures/"R2-external-anchor-evaluators.png",dpi=165)
+
+
+if __name__=="__main__":
+    main()

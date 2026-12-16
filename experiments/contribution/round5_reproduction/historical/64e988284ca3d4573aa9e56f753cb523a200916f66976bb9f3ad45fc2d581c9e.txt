@@ -1,0 +1,302 @@
+"""Analyze E3 frozen dual-role scores; no solver, checkpoint, or network calls."""
+import argparse
+from itertools import product
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+
+JUDGES = ("peer", "full", "truth", "pooled")
+METHODS = ("signed_mean", "allocation_mean")
+PARTS = ("anchor", "model", "bonus", "joint_acceptance")
+DELTAS = np.array([0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100]) / 100
+RATES = [.5, .8, .9, .95]
+# Raw target-error scale, fixed for this retrospective illustrative comparison.
+MINIMUM, RELEASE_SCALE, NEAR_ZERO = 1e-4, 1e-3, 1e-6
+DRAWS = np.random.default_rng(20261207).multinomial(10, [.1] * 10, 20_000)
+
+
+def average(values):
+    return float(np.mean(values)) if len(values) else np.nan
+
+
+def cube(round3, stage):
+    keys = ['key','owner']
+    anchor = pd.read_csv(round3/'results/R2-anchor-supplement/anchor-scores.csv', float_precision='round_trip')
+    model = pd.read_csv(round3/'results/R3-B2/comparison/joined-arms.csv', float_precision='round_trip')
+    roster = pd.read_csv(round3/'results/A03-case-inventory.tsv', sep='\t')
+    costs = pd.read_csv(stage/'W3_per_case.csv')
+    roster = roster[roster.package.eq('E3')].merge(costs[costs.package.eq('E3')][['key','cohort']],on='key',validate='one_to_one')
+    anchor = anchor[anchor.package.eq('E3')].rename(columns={'external':'pooled'}).set_index(keys, verify_integrity=True)
+    model = model[model.package.eq('E3')].set_index(keys, verify_integrity=True)
+    assert len(anchor)==2395 and (model.status=='valid').all() and len(model)==2400
+    formal = pd.read_csv(stage/'W1_score_pairs.csv', float_precision='round_trip')
+    for role, scores in [('anchor',anchor),('model',model)]:
+        reference = formal.query('package == "E3" and role == @role and status == "valid"').set_index(keys)
+        assert set(reference.index)==set(scores.index)
+        for method in ('peer','full'):
+            values = reference[method].reindex(scores.index)
+            assert np.allclose(values,scores[method],atol=1e-14,rtol=0)
+            scores[method] = values
+    roster['cohort'] = roster.cohort.replace({'unmarked':'clean'})
+    starts = model.reset_index()[['key','r','w']].drop_duplicates()
+    assert len(starts)==600
+    cases = roster.merge(starts, on='key', validate='one_to_one')
+    blocks = {}
+    for (cohort,target), sample in cases.groupby(['cohort','target']):
+        teams = []
+        for team, trials in sample.groupby('team'):
+            trials = trials.sort_values(['r','w'])
+            assert list(zip(trials.r,trials.w))==list(product(range(5),range(3)))
+            rosters = {tuple(map(int,ids.split(','))) for ids in trials.roster}
+            assert len(rosters)==1
+            ids, = rosters
+            ix = pd.MultiIndex.from_product([trials.key,ids],names=keys)
+            scores = {}
+            for j in JUDGES:
+                scores[j] = np.stack((anchor[j].reindex(ix).to_numpy().reshape(15,-1),
+                                      model[j].reindex(ix).to_numpy().reshape(15,-1)), axis=1)
+            for j in JUDGES:
+                assert np.array_equal(np.isfinite(scores[j]),np.isfinite(scores['peer']))
+            teams.append((team, scores))
+        assert len(teams)==10
+        blocks[cohort,target] = teams
+    return blocks
+
+
+def quantile_team_mixture(sorted_team, q):
+    """Left inverse of the mean of team ECDFs, at the observed threshold."""
+    team = [x for x in sorted_team if len(x)]
+    if not team:
+        return np.nan
+    lo, hi = 0., 1.
+    if np.mean([np.searchsorted(x,0.,side='right')/len(x) for x in team]) >= q:
+        return 0.
+    for _ in range(52):
+        mid = (lo+hi)/2
+        prob = np.mean([np.searchsorted(x,mid,side='right')/len(x) for x in team])
+        if prob >= q:
+            hi = mid
+        else:
+            lo = mid
+    return min(x[i] for x in team if (i := np.searchsorted(x, lo, side='right')) < len(x))
+
+
+def tv(x,y):
+    return np.minimum(1., np.abs(x-y).sum(axis=-1)*.5)
+
+
+def detailed(alloc, ref, fixed_ref, score_means, truth_means, mask):
+    """Subset summaries, independent of how often a subset appears in pairs."""
+    held = alloc[..., -1] >= 1-1e-12
+    per = alloc[...,:-1]
+    mean_neg = truth_means < -1e-10
+    mean_pos = truth_means > 1e-10
+    mean_nonpos = score_means <= 1e-10
+    outputs = []
+    for i in range(2):
+        k = mask[:,i]
+        missed = (mean_pos[k,i] & (per[k,i] <= 0)).sum()
+        true_positive = mean_pos[k,i].sum()
+        payouts = per[k,i] > 0
+        paid_nonpos = (payouts & mean_nonpos[k,i]).sum()
+        paid_total = payouts.sum()
+        releasable = 1-alloc[k,i,-1]
+        total_pos = np.where(score_means[k,i]>1e-10,score_means[k,i],0).sum(-1)
+        tiny = (total_pos>0)&(total_pos<=NEAR_ZERO)
+        out = dict(full_reserve=average(held[k,i]), mean_release=average(releasable),
+                   winners=average(payouts.sum(axis=-1)), true_neg_share=average((per[k,i]*mean_neg[k,i]).sum(-1)),
+                   missed_true_pos_n=int(missed), true_pos_n=int(true_positive),
+                   missed_true_pos=missed/true_positive if true_positive else np.nan,
+                   paid_nonpos_n=int(paid_nonpos), paid_total_n=int(paid_total),
+                   paid_nonpos_rate=paid_nonpos/paid_total if paid_total else np.nan,
+                   paid_nonpos_share=average((per[k,i]*mean_nonpos[k,i]).sum(-1)),
+                   tiny_positive_total_fraction=average(tiny),
+                   tiny_total_gives_one_winner=average((payouts.sum(-1)==1)[tiny]),
+                   truth_allocation_tv=average(tv(alloc[k,i],ref[k,i])),
+                   fixed_truth_sf_tv=average(tv(alloc[k,i],fixed_ref[k,i])))
+        outputs.append(out)
+    return outputs
+
+
+def config(score, ix, method, allocate, rule='base'):
+    means = score[ix].mean(axis=1)
+    if rule=='threshold':
+        z = allocate(np.where(np.isfinite(means), np.where(means > MINIMUM, means, 0.), np.nan))
+    else:
+        z = allocate(means) if method==METHODS[0] else allocate(score)[ix].mean(axis=1)
+        if rule=='partial':
+            positive_total = np.where(means>1e-10,means,0.).sum(axis=-1,keepdims=True)
+            weights = np.minimum(1.,positive_total/RELEASE_SCALE)
+            z[...,:-1] *= weights
+            z[...,-1] = 1-z[...,:-1].sum(axis=-1)
+    return means,z
+
+
+def team_mechanism(a, means, l, r, distance, method, label):
+    rows = []
+    for i, role in enumerate(PARTS[:2]):
+        lawful = np.isfinite(a[:,i]).all(axis=-1)
+        valid = lawful[l] & lawful[r]
+        left,right=l[valid],r[valid]
+        d=distance[i]
+        pos = a[:,i,:-1] > 0
+        changed = (pos[left]!=pos[right]).any(-1)
+        held = a[:,i,-1] >= 1-1e-12
+        switches = held[left]!=held[right]
+        positive = means[:,i] > 1e-10
+        ptotal = np.where(positive,means[:,i],0.).sum(-1)
+        scale = np.minimum(ptotal[left],ptotal[right])
+        near = ((pos[left]!=pos[right]) & (np.maximum(np.abs(means[left,i]), np.abs(means[right,i]))<=NEAR_ZERO)).any(-1)
+        bins = [("zero",scale==0),("0_to_1e-6",(scale>0)&(scale<=1e-6)),
+                ("1e-6_to_1e-4",(scale>1e-6)&(scale<=1e-4)),
+                ("1e-4_to_1e-2",(scale>1e-4)&(scale<=1e-2)),("over_1e-2",scale>1e-2)]
+        for name,b in [("all",np.ones(len(d),bool)),("set_changes",changed),("set_same",~changed),
+                       ("reserve_switch",switches),("near_zero_set_switch",near),*bins]:
+            # Scalar score mass for AF is the same subset's signed mean, not AF's input to normalization.
+            rows.append(dict(**label,role=role,mechanism=name,pairs=len(d),stratum_pairs=int(b.sum()),
+                             share=average(b),mean_tv=average(d[b]), tv_mass_share=(d[b].sum()/d.sum() if d.sum()>0 else np.nan)))
+    return rows
+
+
+def summarize(conditions, allocate, grid, output):
+    tables = {x:[] for x in ('team-stability','stability','curves','thresholds','joint-asymmetric',
+                             'pair-diagnosis','positive-mechanism','aggregation','sensitivity')}
+    for (cohort,target), teams in conditions.items():
+        for m in (1,3,5):
+            ix,l,r=grid(m)
+            for judge in JUDGES:
+                for method in METHODS:
+                    label=dict(cohort=cohort,target=target,m=m,evaluator=judge,method=method)
+                    variants=['base','threshold','partial'] if method==METHODS[0] else ['base']
+                    for rule in variants:
+                        all_d={part:[] for part in PARTS}
+                        common_d={part:[] for part in PARTS}
+                        team_results=[]
+                        pair_rates=[]
+                        for team,scores in teams:
+                            means,a=config(scores[judge],ix,method,allocate,rule)
+                            tmeans,t=config(scores['truth'],ix,method,allocate)
+                            fixed_ref=config(scores['truth'],ix,METHODS[0],allocate)[1]
+                            compare=config(scores[judge],ix,METHODS[1 if method==METHODS[0] else 0],allocate)[1]
+                            valid = np.isfinite(a).all(axis=-1)
+                            both_valid=valid.all(axis=1)
+                            keep = both_valid[l]&both_valid[r]
+                            da,dm=tv(a[l],a[r]).T
+                            db=tv(a[l].mean(axis=-2),a[r].mean(axis=-2))
+                            dj=np.maximum(da,dm)
+                            d=[da,dm,db,dj]
+                            current_masks=[np.isfinite(da),np.isfinite(dm),keep,keep]
+                            assert len(ix)==len(valid)
+                            sub=detailed(a,t,fixed_ref,means,tmeans,valid)
+                            if rule=='base':
+                                tables['positive-mechanism'].extend(team_mechanism(a,means,l,r,
+                                    [da[current_masks[0]],dm[current_masks[1]]],method,dict(**label,team=team)))
+                                if method==METHODS[0]:
+                                    for i,role in enumerate(PARTS[:2]):
+                                        av=valid[:,i]
+                                        tables['aggregation'].append(dict(**label,team=team,role=role,
+                                            mean_sf_af_tv=average(tv(a[av,i],compare[av,i])),
+                                            **{f'sf_{k}':v for k,v in sub[i].items()},
+                                            **{f'af_{k}':v for k,v in detailed(compare,
+                                               config(scores['truth'],ix,METHODS[1],allocate)[1],
+                                               fixed_ref,means,tmeans,valid)[i].items()}))
+                            # Exact observed thresholds: retain arrays in memory, not as independent rows.
+                            for i, part in enumerate(PARTS):
+                                z=d[i][current_masks[i]]
+                                cz=d[i][keep]
+                                all_d[part].append(np.sort(z))
+                                common_d[part].append(np.sort(cz))
+                                identifiers=dict(**label,team=team,part=part,rule=rule)
+                                complete15=bool(np.isfinite(scores[judge]).all())
+                                row=dict(**identifiers,valid_pairs=len(z),common_pairs=len(cz),possible_pairs=len(l),
+                                         valid_subsets=int((valid[:,i] if i<2 else both_valid).sum()),possible_subsets=len(ix),
+                                         complete15=complete15,mean_tv=average(z),mean_tv_common=average(cz),
+                                         h20=average(z<=.2),h50=average(z<=.5),h20_common=average(cz<=.2),
+                                         h50_common=average(cz<=.5))
+                                if i<2:
+                                    row.update(sub[i])
+                                else:
+                                    pooled_config = a[both_valid].mean(axis=-2)
+                                    truth_config = t[both_valid].mean(axis=-2)
+                                    row['full_reserve']=average(pooled_config[:,-1]>=1-1e-12)
+                                    row['mean_release']=average(1-pooled_config[:,-1])
+                                    row['truth_allocation_tv']=average(tv(pooled_config,truth_config))
+                                    row['fixed_truth_sf_tv']=average(tv(pooled_config,fixed_ref[both_valid].mean(axis=-2)))
+                                team_results.append(row)
+                            if rule=='base':
+                                ar, mr=da[keep],dm[keep]
+                                # Cumulative cross-tab counts each disjoint pair exactly once.
+                                ai=np.searchsorted(DELTAS, ar, side='left')
+                                mi=np.searchsorted(DELTAS, mr, side='left')
+                                assert (ai<len(DELTAS)).all() and (mi<len(DELTAS)).all()
+                                length=len(DELTAS)
+                                grid_counts=np.bincount(ai*length+mi,minlength=length**2).reshape(length,length)
+                                joint=grid_counts.cumsum(axis=0).cumsum(axis=1)
+                                for i,j in product(range(length),repeat=2):
+                                    both=joint[i,j]
+                                    ap,mp=joint[i,-1],joint[-1,j]
+                                    pair_rates.append(dict(**label,team=team,delta_A=DELTAS[i],delta_M=DELTAS[j],
+                                        common_pairs=len(ar),both=both/len(ar),anchor_only=(ap-both)/len(ar),
+                                        model_only=(mp-both)/len(ar),neither=(len(ar)-ap-mp+both)/len(ar)))
+                        f=pd.DataFrame(team_results)
+                        if rule=='base':
+                            tables['team-stability'].extend(team_results)
+                        for part, x in f.groupby('part'):
+                            stats=['mean_tv','mean_tv_common','h20','h50','h20_common','h50_common','full_reserve','mean_release',
+                                   'truth_allocation_tv','fixed_truth_sf_tv','winners','true_neg_share','missed_true_pos',
+                                   'paid_nonpos_rate','paid_nonpos_share']
+                            out=dict(**label,part=part,rule=rule,teams=len(x),full_15_teams=int(x.complete15.sum()),
+                                      valid_pairs=int(x.valid_pairs.sum()),common_pairs=int(x.common_pairs.sum()),
+                                      possible_pairs=int(x.possible_pairs.sum()),valid_subsets=int(x.valid_subsets.sum()),
+                                      possible_subsets=int(x.possible_subsets.sum()))
+                            out.update({name:x[name].mean() for name in stats})
+                            out['complete15_mean_tv']=x.loc[x.complete15,'mean_tv'].mean()
+                            out['complete15_h20']=x.loc[x.complete15,'h20'].mean()
+                            out['complete15_h50']=x.loc[x.complete15,'h50'].mean()
+                            if rule=='base':
+                                for name in ['mean_tv','h20','h50','mean_tv_common','h20_common','h50_common']:
+                                    lo,hi=np.quantile(DRAWS@x[name].to_numpy()/10,[.025,.975])
+                                    out.update({name+'_lo':lo,name+'_hi':hi})
+                                for name,q in [('q10',.1),('q25',.25),('median',.5),('q75',.75),('q90',.9)]:
+                                    out[name]=quantile_team_mixture(all_d[part],q)
+                                tables['stability'].append(out)
+                                for denom, parts in [('as_formal',all_d),('dual_common',common_d)]:
+                                    ds=parts[part]
+                                    for tol in DELTAS:
+                                        y=np.array([np.searchsorted(a,tol,side='right')/len(a) for a in ds])
+                                        tables['curves'].append(dict(**label,part=part,denominator=denom,delta=tol,
+                                                                     pairs=sum(map(len,ds)),agreement=y.mean()))
+                                    for p in RATES:
+                                        tables['thresholds'].append(dict(**label,part=part,denominator=denom,minimum_agreement=p,
+                                                                         minimum_delta=quantile_team_mixture(ds,p)))
+                            else:
+                                tables['sensitivity'].append(out)
+                        if rule=='base':
+                            pair=pd.DataFrame(pair_rates)
+                            agg=pair.groupby(['delta_A','delta_M'],as_index=False).agg(
+                                pairs=('common_pairs','sum'),both=('both','mean'),anchor_only=('anchor_only','mean'),
+                                model_only=('model_only','mean'),neither=('neither','mean'))
+                            tables['joint-asymmetric'].extend(agg.assign(**label).to_dict('records'))
+                            tables['pair-diagnosis'].extend(pair.loc[pair.delta_A.eq(pair.delta_M)&pair.delta_A.isin([.2,.5])].to_dict('records'))
+        print(f'Completed {cohort}, target={target}',flush=True)
+    for key,records in tables.items():
+        pd.DataFrame(records).to_csv(output/(key+'.csv'), index=False, na_rep='N/A')
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ('round3','experiment','output'):
+        p.add_argument('--'+n,type=Path,required=True)
+    a=p.parse_args()
+    sys.path.insert(0,str(a.experiment))
+    from experiments.contribution.whole_task_roles.formal.statistics import allocate, grid
+    stage=a.experiment/'outputs/round2_revision/stage4_v1'
+    a.output.mkdir(parents=True,exist_ok=False)
+    data=cube(a.round3,stage)
+    summarize(data,allocate,grid,a.output)
+
+
+if __name__=='__main__':
+    main()

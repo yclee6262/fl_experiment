@@ -1,0 +1,153 @@
+"""Explain archived C.17 screens and summarize same-origin costs without model calls."""
+import argparse
+from itertools import product
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+LEVELS=(.10,.25,.50,.80,.95)
+TOLS=(.10,.20,.50)
+FORMAL_KEYS=['cohort','target','method','part','scope','anchor_or_pool_tv_percent','model_tv_percent']
+
+
+def prepare_screens(stage, root, out):
+    options=pd.read_csv(stage/'requirements/frontier.csv')
+    screens=pd.read_csv(root/'results/R3-B1/B07-recomputed-screens.csv')
+    eligible=options.groupby(FORMAL_KEYS,dropna=False)
+    rows=[]
+    for _,g in eligible:
+        head={k:g.iloc[0][k] for k in FORMAL_KEYS}
+        costs=g.calls.to_numpy()
+        rate=g.h.to_numpy()
+        measured=np.isfinite(rate)
+        for row in screens.itertuples(index=False):
+            if not all((pd.isna(getattr(row,k)) and pd.isna(v)) or getattr(row,k)==v for k,v in head.items()):
+                continue
+            meets=measured&(rate>=row.minimum_consistency)
+            budget=(costs<=row.cost_limit+1e-9)
+            feasible=meets&budget
+            assert feasible.sum()==row.number_feasible_scales
+            if feasible.any():
+                reason='feasible'
+            elif not measured.any():
+                reason='no_observable_agreement'
+            elif not meets.any() and not budget.any():
+                reason='no_scale_meets_either'
+            elif not meets.any():
+                reason='agreement_failure_even_without_cap'
+            elif not budget.any():
+                reason='cost_failure_even_without_agreement_requirement'
+            else:
+                reason='agreement_only_at_cost_above_cap'
+            levels={}
+            for flag in ('stability_only','cost_only','both','unmeasured'):
+                mask={'stability_only':measured&~meets&budget,'cost_only':meets&~budget,
+                      'both':measured&~meets&~budget,'unmeasured':~measured}[flag]
+                levels[flag+'_scales']=int(mask.sum())
+            rows.append(dict(**row._asdict(),reason=reason,**levels))
+    f=pd.DataFrame(rows)
+    assert len(f)==3240 and f.feasible.sum()==641
+    f.to_csv(out/'screens-with-failure-reasons.csv',index=False)
+    for field,names in [('by-criterion-and-scope',['part','minimum_consistency']),
+                        ('all-dimensions', FORMAL_KEYS+['minimum_consistency','cost_reference_scale']),
+                        ('by-factors',[]) ]:
+        if names:
+            runs=[(field,names)]
+        else:
+            runs=[(col,[col]) for col in ['cohort','target','method','scope','part','anchor_or_pool_tv_percent',
+                         'model_tv_percent','cost_reference_scale','selected_m','minimum_consistency']]
+        data=[]
+        for dimension,by in runs:
+            for labels,z in f.groupby(by,dropna=False):
+                data.append(dict(dimension=dimension,**dict(zip(by, labels if isinstance(labels,tuple) else (labels,))),
+                                 screens=len(z),feasible=int(z.feasible.sum()),no_candidate=int((1-z.feasible).sum()),
+                                 feasibility=z.feasible.mean(),**{f'failure_{r}':int(n) for r,n in z.reason.value_counts().items()}))
+        pd.DataFrame(data).to_csv(out/(field+'.csv'),index=False)
+
+
+def costs_and_releases(stage,out):
+    current=pd.read_csv(stage/'W3_multistart_team.csv').query('m != 15').copy()
+    current['cohort'] = current.cohort.replace({'unmarked':'clean'})
+    # "original endpoint scoring" records one response vector shared by both pools.
+    for part in ('anchor','model'):
+        current[part+'_incremental_calls']=current[part+'_calls']+current[part+'_peer_calls']+current.original_endpoint_calls
+    current['counterfactual_calls']=current.anchor_calls+current.model_calls
+    current['shared_endpoint_scoring_calls']=current.anchor_peer_calls+current.model_peer_calls+current.original_endpoint_calls
+    current['full_additional_owner_scoring_upper']=2*current.k*current.m
+    current['pooled_local_logical_endpoint_upper']=(2*current.k+1)*current.m
+    columns=['original_delivery_calls','counterfactual_calls','shared_endpoint_scoring_calls','original_endpoint_calls',
+             'anchor_incremental_calls','model_incremental_calls','primary_incremental_calls','candidate_total_calls',
+             'distinct_preparation_mean','preparation_local_forward','preparation_local_backward',
+             'primary_incremental_numeric_bytes','candidate_total_numeric_bytes','full_additional_owner_scoring_upper',
+             'pooled_local_logical_endpoint_upper']
+    keys=['cohort','target','m']
+    means=current.groupby(keys,as_index=False)[columns].mean()
+    assert np.allclose(means.primary_incremental_calls,means.counterfactual_calls+means.shared_endpoint_scoring_calls)
+    means.to_csv(out/'cost-by-condition.csv',index=False)
+    stab=pd.read_csv(out/'stability.csv').query('evaluator == "peer"')
+    curve=pd.read_csv(out/'curves.csv').query('evaluator == "peer" and denominator == "dual_common"')
+    fas=pd.read_csv(out/'joint-asymmetric.csv').query('evaluator == "peer"')
+    rows=[]
+    for fields,g in curve.groupby(['cohort','target','method']):
+        c,t,s=fields
+        cost=means.loc[means.cohort.eq(c)&means.target.eq(t)].set_index('m')
+        for dai,dmi in product(TOLS,repeat=2):
+            a=g[(g.part=='anchor') & g.delta.eq(dai)].set_index('m').agreement
+            model=g[(g.part=='model') & g.delta.eq(dmi)].set_index('m').agreement
+            j=fas[(fas.cohort==c)&(fas.target==t)&(fas.method==s)&(fas.delta_A==dai)&(fas.delta_M==dmi)].set_index('m').both
+            for level,cap_m in product(LEVELS,(1,3,5)):
+                cap=cost.loc[cap_m,'primary_incremental_calls']
+                da={m for m in a.index if a[m]>=level and cost.loc[m,'anchor_incremental_calls']<=cap+1e-9}
+                dm={m for m in model.index if model[m]>=level and cost.loc[m,'model_incremental_calls']<=cap+1e-9}
+                joint={m for m in j.index if j[m]>=level and cost.loc[m,'primary_incremental_calls']<=cap+1e-9}
+                conservative = [(ma,mm) for ma,mm in product(da,dm)
+                               if cost.loc[ma,'anchor_incremental_calls']+cost.loc[mm,'model_incremental_calls']<=cap+1e-9]
+                rows.append(dict(cohort=c,target=t,method=s,delta_A=dai,delta_M=dmi,min_agreement=level,
+                                 cap_reference_m=cap_m,shared_cap=cap,possible_anchor=int(bool(da)),
+                                 possible_model=int(bool(dm)),both_marginal=int(bool(da and dm)),
+                                 same_m_marginal=int(bool(da&dm)),joint=int(bool(joint)),
+                                 both_marginal_sum_cost_within_cap=int(bool(conservative)),
+                                 anchor_scales=';'.join(map(str,sorted(da))),model_scales=';'.join(map(str,sorted(dm))),
+                                 joint_scales=';'.join(map(str,sorted(joint)))))
+    release=pd.DataFrame(rows)
+    release.to_csv(out/'independent-release-screens.csv',index=False)
+    front=[]
+    for (cohort,target,delta,part), q in curve.query('delta == .2 or delta == .5').groupby(['cohort','target','delta','part']):
+        col={'anchor':'anchor_incremental_calls','model':'model_incremental_calls'}.get(part,'primary_incremental_calls')
+        blocks=q.merge(stab[['cohort','target','method','m','mean_tv_common','part']],on=['cohort','target','method','m','part'],validate='one_to_one')
+        blocks=blocks.merge(means[keys+[col]],on=keys,validate='many_to_one')
+        for row in blocks.to_dict('records'):
+            dominated=((blocks[col]<=row[col]+1e-9)&(blocks.agreement>=row['agreement'])&
+                       ((blocks[col]<row[col]-1e-9)|(blocks.agreement>row['agreement']))).any()
+            front.append(dict(**row,comparison_cost=row[col],empirically_nondominated=not dominated))
+    frontier=pd.DataFrame(front)
+    frontier.to_csv(out/'descriptive-cost-frontier.csv',index=False)
+    contrasts=[]
+    for ids,g in frontier.groupby(['cohort','target','delta','part','method']):
+        by_m=g.set_index('m')
+        for small,large in [(1,3),(3,5),(1,5)]:
+            early,later=by_m.loc[small],by_m.loc[large]
+            dc=later.comparison_cost-early.comparison_cost
+            change=later.agreement-early.agreement
+            dt=later.mean_tv_common-early.mean_tv_common
+            contrasts.append(dict(**dict(zip(['cohort','target','delta','part','method'],ids)),
+                                  from_m=small,to_m=large,incremental_extra_calls=dc,
+                                  mean_tv_change=dt,agreement_change=change,
+                                  tv_reduction_pp_per_1000=-100_000*dt/dc,
+                                  agreement_change_pp_per_1000=100_000*change/dc))
+    pd.DataFrame(contrasts).to_csv(out/'cost-scale-contrasts.csv',index=False)
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for k in ('experiment','round3','output'):
+        p.add_argument('--'+k,type=Path,required=True)
+    a=p.parse_args()
+    stage=a.experiment/'outputs/round2_revision/stage4_v1'
+    prepare_screens(stage,a.round3,a.output)
+    costs_and_releases(stage,a.output)
+
+
+if __name__=='__main__':
+    main()

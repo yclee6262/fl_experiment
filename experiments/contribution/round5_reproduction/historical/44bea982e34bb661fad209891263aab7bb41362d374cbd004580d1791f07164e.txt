@@ -1,0 +1,291 @@
+"""Use recorded accepted paths and saved panel returns; run no search or counterfactual."""
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+import pandas as pd
+import torch
+from i2h_archived_reassessment import load,sha,truth,shares,sign,rank,difference,summary,TAU
+
+ALIGN=1e-8
+
+
+def project(H,g):
+    H,g=np.asarray(H),np.asarray(g)
+    assert np.allclose(H.sum(0),g,atol=1e-10,rtol=1e-10)
+    return np.zeros(len(H)) if g@g<=1e-20 else H@g/(g@g)
+
+
+def vector_parts(x,anchors,w,xloss,lookup,mode):
+    """Reconstruct direction terms using only observed point losses."""
+    H=np.zeros_like(anchors)
+    for i,anchor in enumerate(anchors):
+        sep=anchor-x
+        distance=np.linalg.norm(sep)
+        if distance<1e-8:
+            continue
+        unit=sep/distance
+        if mode=='secant':
+            step=distance
+            p=anchor
+        else:
+            limits=np.full(len(x),.0001)
+            np.divide(1-x,unit,out=limits,where=unit>0)
+            np.divide(-1-x,unit,out=limits,where=unit<0)
+            step=max(0.,min(.0001,*limits))
+            p=x+step*unit
+        if step<=1e-12:
+            continue
+        v=lookup.get(p.tobytes())
+        if v is None:
+            return None
+        H[i]=w[i]*(v-xloss)/step*unit
+    return H
+
+
+def exact_path(d,branch,states):
+    """Fit only phases whose directions match recorded accepted displacements."""
+    X=np.asarray(states,float)
+    X=X[np.r_[True,np.any(X[1:]!=X[:-1],axis=1)]]
+    ab=np.asarray(d['anchors'],float)
+    w=np.asarray(d['alpha'],float)
+    w=w/w.sum()
+    F={}
+    for e in branch['events']:
+        if e['counted'] and e['loss'] is not None:
+            k=np.asarray(e['X'],float).tobytes()
+            if k in F:
+                assert abs(F[k]-e['loss'])<=1e-12
+            F[k]=e['loss']
+    modes=set()
+    steps=[]
+    for x,y in zip(X[:-1],X[1:]):
+        fx,fy=F.get(x.tobytes()),F.get(y.tobytes())
+        if fx is None or fy is None or not fy<fx:
+            return None,'missing_exact_monotone_losses'
+        displacement=y-x
+        nd=np.linalg.norm(displacement)
+        fits=[]
+        for phase in ('secant','dynamic'):
+            if phase=='secant' and modes=={'dynamic'}:
+                continue
+            H=vector_parts(x,ab,w,fx,F,phase)
+            if H is None:
+                continue
+            g=H.sum(0)
+            ng=np.linalg.norm(g)
+            if ng<=1e-8:
+                continue
+            residual=np.linalg.norm(g/ng+displacement/nd,ord=np.inf)
+            if residual<=ALIGN:
+                fits.append((phase,project(H,g),residual,float(ng/np.linalg.norm(H,axis=1).sum())))
+        if not fits:
+            return None,'no_supported_phase'
+        if len(fits)==2 and not np.allclose(fits[0][1],fits[1][1],atol=ALIGN,rtol=0):
+            return None,'ambiguous_phase_projection'
+        modes={x[0] for x in fits}
+        phase,p,res,cancel= fits[0]
+        steps.append(dict(x0=x,x1=y,gain=fx-fy,parts=p,reconstruction_residual=res,phase=phase,cancellation=cancel))
+    return steps,'ok' if steps else 'no_accepted_update'
+
+
+def analyze(repo,round3,out):
+    sys.path[:0]=[str(repo),str(round3/'scripts')]
+    from core.models import PretrainedModel
+    from r3_b2_forward import evaluate,point_key,fingerprint
+    torch.set_num_threads(1)
+    formal=repo/'outputs/round2_whole_task_roles/formal_v1'
+    files={}
+    inputs={}
+    models_by_case={}
+    def recorded(path,expected=None):
+        checksum=sha(path)
+        if expected is not None:
+            assert checksum==expected,path
+        files[str(path)]=checksum
+        return load(path)
+    n1={x['case']:x for x in recorded(repo/'outputs/round2_revision/n1_direction_audit_v2/cases.json')}
+    model_info=round3/'results/R3-B2/forward/frozen-cases.csv'
+    b2=recorded(round3/'results/R3-B2/forward/manifest.json')
+    assert sha(model_info)==b2['outputs']['frozen-cases.csv']
+    fut=pd.read_csv(model_info).set_index(['package','key'])
+    b2_cache=round3/'results/R3-B2/forward/prediction-cache.csv'
+    assert sha(b2_cache)==b2['outputs']['prediction-cache.csv']
+    r2_cache=round3/'results/R2-anchor-supplement/new-a-predictions.csv'
+    cache=pd.concat([pd.read_csv(p,float_precision='round_trip') for p in (b2_cache,r2_cache)]).set_index(
+        ['checkpoint','model_id','wire_sha256'],verify_integrity=True).prediction.to_dict()
+    files[str(b2_cache)]=sha(b2_cache);files[str(r2_cache)]=sha(r2_cache)
+    covers=[]; steps={}; old_local=[]
+    for pkg in ('E1','E2','E3'):
+        manifest=recorded(formal/pkg/'manifest.json')
+        for key,expected in manifest['outputs'].items():
+            d=recorded(formal/pkg/(key+'.json.gz'),expected)
+            item=dict(package=pkg,key=key,cohort=d.get('scenario',f"rho={d.get('rho')}"),dimension=d['dimension'],
+                      seed=d['seed'],team=d.get('team'),target=d['target'],K=len(d['roster']),actual_solver=d['engine'])
+            reason='coefficient_winner'
+            num=0;original_calls=d.get('original',{}).get('model_queries')
+            if pkg=='E3':
+                original_calls=sum(x['model_queries'] for x in d['dual'])
+            if d['engine']=='custom':
+                reason='accepted_path_not_archived_for_E2'
+                if pkg!='E2':
+                    if pkg=='E1':
+                        n=n1[key]
+                        assert n['trace_sha256']==d['original']['trace_sha256']
+                        branch=d['replay']
+                        states=[d['original_start']['supplied'],*[a['X'] for a in n['accepted_states']]]
+                    else:
+                        branch=next(x for x in d['dual'] if x['method']=='custom')
+                        states=branch['direction_states']
+                    num=sum(a!=b for a,b in zip(states[:-1],states[1:]))
+                    reason='actual_delivery_not_terminal_accepted'
+                    if states and np.max(abs(np.asarray(states[-1])-d['endpoint']))<=1e-10:
+                        ans,reason=exact_path(d,branch,states)
+                        if ans:
+                            plan=fut.loc[(pkg,key)]
+                            ids=[int(i) for i in str(plan.provider_ids).split(',')] if plan.panel_size else []
+                            steps[pkg,key]=(item,d['roster'],ans,'External-U' if pkg=='E1' else 'pooled',ids)
+                            models_by_case[pkg,key]=(plan.checkpoint,plan.checkpoint_sha256)
+            covers.append(dict(**item,reason=reason,archived_accepted_updates=num,original_calls=original_calls))
+    old=repo/'contribution_analysis/method5_cost_experiment_20261030_attempt_04/records'
+    archive=recorded(repo/'outputs/contribution_proxy/task7_20261123/audit.json')
+    info=recorded(repo/'.local_archive/contribution_analysis/low_cost_loo_exploration_20261116/scored.json')
+    for hrec in info:
+        registered=hrec['case']; key=registered['key']
+        p=old/(key+'_New.json')
+        stamp=archive['source_sha256'].get(str(p))
+        if stamp is None:
+            stamp=next((v for k,v in archive['source_sha256'].items() if k.endswith('/'+p.name)),None)
+        assert stamp
+        arch=recorded(p,stamp)
+        item=dict(package='Legacy20',key=key,cohort=arch['scenario'],dimension=2,seed=registered['seed'],
+                  team=key,target=0.,K=len(arch['owners']),actual_solver='custom')
+        vals=[]
+        for t,r in enumerate(arch['full']):
+            x,y=np.asarray(r['pre']['S_current']),np.asarray(r['post']['S_current'])
+            pieces=project(r['H'],r['g'])
+            records=[v for v in arch['rows'] if v['t']==t]
+            a=np.asarray(arch['weights'])
+            gain=float(a@(np.asarray(r['current_losses'])-records[0]['full_losses']))
+            vals.append(dict(x0=x,x1=y,parts=pieces,gain=gain,phase=r['pre']['current_method'],cancel=np.nan,
+                             reconstruction_residual=0.,cancellation=np.linalg.norm(r['g'])/
+                             max(1e-30,np.linalg.norm(r['H'],axis=1).sum())))
+        path=Path(registered['evaluator'])
+        ck=str(path.relative_to(repo))
+        expected=b2['inputs'].get(str(path),b2['inputs'].get(ck))
+        assert expected,ck
+        models_by_case['Legacy20',key]=(ck,expected)
+        steps['Legacy20',key]=(item,arch['owners'],vals,'pooled',[0])
+        for j,method in [('full','LOO'),('peer','LOO'),('pooled','LOO')]:
+            assert method in hrec['methods']
+        for i,owner in enumerate(arch['owners']):
+            for method,s in hrec['methods'].items():
+                gt=truth(s['x'][i],0.)-truth(arch['base']['solution'],0.)
+                old_local.extend(dict(**item,owner=owner,method=method,judge=judge,score=score,
+                                      baseline_samples=s['baseline_samples'],extra_samples=s['extra_samples'],
+                                      total_samples=s['total_samples']) for judge,score in
+                                 [('truth',gt),*[(j,s[j][i]) for j in ('full','peer','pooled')]])
+    need=defaultdict(dict)
+    saved=Counter();counts=Counter();logical=Counter()
+    for ix,(meta,owners,ss,which,ids) in steps.items():
+        ck,chk=models_by_case[ix]
+        for q in ss:
+            for x in (q['x0'],q['x1']):
+                wire=point_key(x,meta['dimension'])
+                ident=fingerprint(wire)
+                for j in ids:
+                    logical[ix[0]]+=1
+                    need[ix[0]][ck,j,ident]=(wire,chk,meta['dimension'])
+    queue=defaultdict(dict);pending=set()
+    for package,req in need.items():
+        for (ck,j,f),details in req.items():
+            kg=(ck,j,f)
+            if kg in cache:
+                saved[package]+=1
+            elif kg not in pending:
+                pending.add(kg)
+                counts[package]+=1
+                queue[ck,j][f]=details
+    ckpt=None
+    extra=[]
+    for (ck,j),q in sorted(queue.items()):
+        _,expected,dim=next(iter(q.values()))
+        if ck!=ckpt:
+            p=repo/ck
+            actual=sha(p); assert actual==expected
+            files[str(p)]=actual
+            state=torch.load(p,map_location='cpu',weights_only=True)
+            ckpt=ck
+        model=PretrainedModel(dim)
+        model.load_state_dict(state['state_dict'] if j==0 else state['local_states'][j-1],strict=True)
+        model.eval()
+        y,batch=evaluate(model,np.stack([np.frombuffer(wire,dtype='<f4') for wire,_,_ in q.values()]))
+        for ident,value in zip(q,y,strict=True):
+            cache[ck,j,ident]=float(value)
+            extra.append(dict(checkpoint=ck,owner=j,wire_sha256=ident,prediction=value))
+    current=pd.read_csv(round3/'results/R2-anchor-supplement/anchor-scores.csv',float_precision='round_trip')
+    current=current.set_index(['package','key','owner'],verify_integrity=True)
+    rows=[]; losses=[]; comparison=[]; stability=[]
+    for ix,(meta,owners,ss,which,ids) in steps.items():
+        ck,ref=models_by_case[ix]
+        t=meta['target']
+        def value(x):
+            f=fingerprint(point_key(x,meta['dimension']))
+            return np.mean([abs(cache[ck,j,f]-t) for j in ids])
+        kind={'F':np.zeros(len(owners)),'truth':np.zeros(len(owners))}
+        if ids:kind[which]=np.zeros(len(owners))
+        for round_num,step in enumerate(ss):
+            x,y=step['x0'],step['x1']
+            g=step['gain']
+            gains={'F':g,'truth':truth(x,t)-truth(y,t)}
+            if ids:gains[which]=value(x)-value(y)
+            for j,delta in gains.items():
+                p=delta*step['parts']
+                assert abs(p.sum()-delta)<=1e-9
+                kind[j]+=p
+                losses.append(dict(**meta,round=round_num,judge=j,search_gain=g,evaluator_gain=delta,
+                                   accepted=bool(np.any(x!=y)),reconstruction_residual=step['reconstruction_residual'],
+                                   cancellation=step['cancellation']))
+        if ids:
+            assert abs(kind[which].sum()-value(ss[0]['x0'])+value(ss[-1]['x1']))<1e-9
+        assert abs(kind['truth'].sum()-truth(ss[0]['x0'],t)+truth(ss[-1]['x1'],t))<1e-9
+        for j,v in kind.items():
+            for o,sc in zip(owners,v,strict=True):
+                rows.append(dict(**meta,owner=o,role='A',method='projection',judge=j,score=sc))
+            if j!='truth':
+                comparison.append(dict(**meta,judge=j,reference='same_projection_truth',**difference(v,kind['truth'])))
+            if ix[0]!='Legacy20':
+                actual_rows=current.loc[ix].reindex(owners)
+                if actual_rows.truth.notna().all():
+                    comparison.append(dict(**meta,judge=j,reference='whole_task_A_truth',
+                                           **difference(v,actual_rows.truth.to_numpy())))
+                    comparison.append(dict(**meta,judge=j,reference='whole_task_A_peer',
+                                           **difference(v,actual_rows.peer.to_numpy())))
+    df=pd.DataFrame(rows)
+    for (team,target,judge),g in df[df.package.eq('E3')].groupby(['team','target','judge']):
+        values=g.pivot(index='key',columns='owner',values='score')
+        keys=values.index
+        v=values.to_numpy()
+        for j in range(len(v)):
+            for k in range(j+1,len(v)):
+                a=difference(v[j],v[k])['tv']
+                stability.append(dict(team=team,target=target,judge=judge,key_a=keys[j],key_b=keys[k],tv=a,
+                                      positions_changed=bool(np.any((v[j]>TAU)!=(v[k]>TAU)))))
+    for n,x in [('projection-coverage',covers),('projection-scores',rows),('projection-round-gains',losses),
+                ('projection-comparisons',comparison),('projection-E3-pairs',stability),('projection-new-predictions',extra),
+                ('historical-last-variants',old_local)]:
+        pd.DataFrame(x).to_csv(out/(n+'.csv'),index=False,na_rep='N/A')
+    (out/'projection-provenance.json').write_text(json.dumps(dict(inference_by_package=counts,cache_hits=saved,
+        referenced_pair_predictions=logical,unique_needed={k:len(v) for k,v in need.items()},training=0,search=0,
+        file_sha256=files),indent=2)+'\n')
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ('experiment','round3','output'):p.add_argument('--'+name,type=Path,required=True)
+    a=p.parse_args()
+    a.output.mkdir(parents=True,exist_ok=False)
+    analyze(a.experiment,a.round3,a.output)

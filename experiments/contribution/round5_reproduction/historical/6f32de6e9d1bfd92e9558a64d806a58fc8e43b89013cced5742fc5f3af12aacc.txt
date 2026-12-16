@@ -1,0 +1,191 @@
+"""Reassess archived local role endpoints and historical final-round variants."""
+import argparse
+import gzip
+import hashlib
+from itertools import combinations
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
+
+TAU=1e-10
+
+
+def load(p):
+    op=gzip.open if p.suffix=='.gz' else open
+    with op(p,'rt') as f:
+        return json.load(f)
+
+
+def sha(p):
+    with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+
+
+def truth(x,t):
+    a=np.asarray(x)
+    return abs(a.sum(-1)+(a[...,:-1]*a[...,1:]).sum(-1)-t)
+
+
+def shares(s):
+    p=np.where(s>TAU,s,0.)
+    total=p.sum(axis=-1,keepdims=True)
+    return np.concatenate((np.divide(p,total,out=np.zeros_like(p),where=total>0),total==0),axis=-1)
+
+
+def sign(x): return (x>TAU).astype(int)-(x< -TAU).astype(int)
+
+
+def rank(a,b):
+    return float(spearmanr(a,b).statistic) if np.ptp(a)>TAU and np.ptp(b)>TAU else np.nan
+
+
+def difference(v,w):
+    a,b=shares(v),shares(w)
+    sg=sign(w)
+    return dict(tv=abs(a-b).sum()/2,sign_agreement=(sign(v)==sg).mean(),rank_spearman=rank(v,w),
+                reference_negative_share=a[:-1][sg<0].sum(),reference_positive_count=int((sg>0).sum()),
+                reference_positive_missed=int(((a[:-1]==0)&(sg>0)).sum()))
+
+
+def summary(scores):
+    rows=[]
+    for labels,g in scores.groupby(['cohort','target','role','method','judge']):
+        values=g.groupby('case')
+        leaders=g.score.to_numpy()
+        item=dict(zip(['cohort','target','role','method','judge'],labels))
+        rows.append(dict(**item,cases=g.case.nunique(),owners=len(g),positive=float((sign(leaders)==1).mean()),
+                         zero=float((sign(leaders)==0).mean()),negative=float((sign(leaders)==-1).mean()),
+                         mean=float(leaders.mean()),median=float(np.median(leaders)),
+                         q25=float(np.quantile(leaders,.25)),q75=float(np.quantile(leaders,.75)),
+                         mean_winners=float(values.score.apply(lambda a:(a>TAU).sum()).mean()),
+                         full_reserve=float(values.score.apply(lambda a:(a<=TAU).all()).mean())))
+    return pd.DataFrame(rows)
+
+
+def last_archive(repo):
+    rows=[]
+    saved=repo/'.local_archive/contribution_analysis/low_cost_loo_exploration_20261116/scored.json'
+    data=load(saved)
+    for r in data:
+        c=r['case']
+        for method,x in r['methods'].items():
+            for judge in ('full','peer','pooled'):
+                vals=x[judge]
+                # The historical file stores one record per owner per evaluator.
+                if vals is None:continue
+                for owner,value in zip(c['ids'],vals,strict=True):
+                    rows.append(dict(cohort=c['scenario'],target=0.,case=c['key'],method=method,role='provider_proxy',
+                                     judge=judge,owner=owner,score=value))
+    return pd.DataFrame(rows),saved
+
+
+def run(repo,out):
+    old=repo/'outputs/contribution_start_stability/task11_formal_v1'
+    manifest=load(old/'manifest.json')
+    formal=repo/'outputs/round2_whole_task_roles/formal_v1/E3'
+    current=load(formal/'manifest.json')
+    cases=[];score_rows=[];costs=[];sha_map={}
+    for p in sorted(old.glob('budget*/T*/r?_w?.json.gz')):
+        d=load(p)
+        key=f"{d['key']}_T{d['target']}_r{d['r']}_w{d['w']}"
+        q=formal/(key+'.json.gz')
+        c=load(q)
+        sha_map[str(p.relative_to(repo))]=sha(p)
+        sha_map[str(q.relative_to(repo))]=sha(q)
+        assert sha_map[str(q.relative_to(repo))]==current['outputs'][key]
+        assert len(d['rows'])==d['actual_rounds']*d['n']
+        same_start=np.max(abs(np.asarray(d['start'])-c['start']))<=1e-10
+        same_anchors=np.max(abs(np.asarray(d['anchors'])-c['anchors']))<=1e-10
+        metadata=dict(cohort=d['scenario'],target=d['target'],case=key,team=d['key'],seed=d['seed'],r=d['r'],w=d['w'])
+        block=np.array([r['full_X'] for r in d['rows']]).reshape(d['actual_rounds'],d['n'],-1)
+        assert np.all(block==block[:,:1])
+        states=np.vstack([d['start'],block[:,0]])
+        accepted=np.where(np.any(states[1:]!=states[:-1],axis=1))[0]
+        last=int(accepted[-1]) if len(accepted) else None
+        same_delivery=np.max(abs(np.asarray(d['full']['solution'])-c['endpoint']))<=1e-10
+        # The same prep and delivered endpoint are both necessary but not sufficient.
+        orig=next(x for x in c['dual'] if x['method']=='custom')
+        v3=np.asarray(orig['direction_states'])
+        legacy=states[np.r_[True,np.any(states[1:]!=states[:-1],axis=1)]]
+        modern=v3[np.r_[True,np.any(v3[1:]!=v3[:-1],axis=1)]] if len(v3) else v3
+        same_path=(modern.shape==legacy.shape and np.max(abs(legacy-modern))<=1e-10)
+        projection_compat=bool(same_path and same_delivery and same_anchors and same_start and c['engine']=='custom')
+        cases.append(dict(**metadata,K=d['n'],attempted_logged=d['actual_rounds'],accepted=len(accepted),
+                          last_accepted=last,last_attempt=d['actual_rounds']-1,old_endpoint_matches_current=same_delivery,
+                          same_roster=d['ids']==c['roster'],same_start=same_start,same_anchors=same_anchors,
+                          same_accepted_path=same_path,v3_solver=c['engine'],same_directional_candidate=projection_compat,
+                          original_profile=d['role_cache_misses']))
+        events=pd.DataFrame(d['events'][:d['role_requests']])
+        costs.append(dict(**metadata,**{stage:int(n) for stage,n in events[~events.hit].groupby('stage').size().items()}))
+        masks={'All':np.arange(d['actual_rounds'])}
+        if last is not None:
+            masks.update(L1=np.array([last]),L3=np.arange(max(0,last-2),last+1),L5=np.arange(max(0,last-4),last+1),
+                         L3_accept_only=accepted[-3:],L5_accept_only=accepted[-5:],
+                         L1_last_attempt=np.array([d['actual_rounds']-1]))
+        for i,owner in enumerate(d['ids']):
+            arm=d['rows'][i::d['n']]
+            assert all(t==a['t'] and a['i']==i for t,a in enumerate(arm))
+            for role in ('A','M','J'):
+                signed=np.asarray([[a['roles'][role]['score']['F'],a['roles'][role]['score']['Fminus'],
+                    truth(a['roles'][role]['X'],d['target'])-truth(a['full_X'],d['target'])] for a in arm])
+                for method,idx in masks.items():
+                    for j,judge in enumerate(['full','peer','truth']):
+                        score_rows.append(dict(**metadata,owner=owner,role=role,method=method,judge=judge,
+                                               score=signed[idx,j].sum(),rounds=len(idx)))
+            a=d['LOO'][i]
+            for judge,value in [('full',a['score']['F']),('peer',a['score']['Fminus']),('truth',a['truth_effect'])]:
+                score_rows.append(dict(**metadata,owner=owner,role='J',method='Exit_reference',judge=judge,score=value,rounds=np.nan))
+    inv=pd.DataFrame(cases)
+    assert len(inv)==600 and inv.same_anchors.all() and inv.same_roster.all()
+    scores=pd.DataFrame(score_rows)
+    out.mkdir(parents=True,exist_ok=False)
+    old_comparison=[]
+    # Frozen-path comparisons use both distinct references: same-method truth and other estimands.
+    for (case,r),g in scores.groupby(['case','role']):
+        v=g.pivot(index='owner',columns=['method','judge'],values='score')
+        md={k:g[k].iloc[0] for k in ('cohort','target','team','seed')}
+        for method,judge in v.columns:
+            for ref,rj in ((method,'truth'),('All',judge),('All','truth'),('Exit_reference',judge),('Exit_reference','truth')):
+                if (ref,rj) in v.columns and (method,judge)!=(ref,rj):
+                    old_comparison.append(dict(**md,case=case,role=r,method=method,judge=judge,reference=ref,
+                                               reference_judge=rj,**difference(v[method,judge].to_numpy(),v[ref,rj].to_numpy())))
+    comps=pd.DataFrame(old_comparison)
+    st=[]
+    for keys,g in scores[scores.method.isin(['L1','L3','L5','All','Exit_reference'])].groupby(['team','target','role','method','judge']):
+        v=g.pivot(index='case',columns='owner',values='score').dropna().to_numpy()
+        if len(v)<2:continue
+        side=np.array(list(combinations(range(len(v)),2)))
+        k,l=side[:,0],side[:,1]
+        a=shares(v)
+        dist=abs(a[k]-a[l]).sum(1)/2
+        retained=(v>TAU)
+        st.append(dict(**dict(zip(['team','target','role','method','judge'],keys)),cohort=g.cohort.iloc[0],
+                       starts=len(v),pairs=len(dist),tv=dist.mean(),delta20=(dist<=.2).mean(),delta50=(dist<=.5).mean(),
+                       set_change=(retained[k]!=retained[l]).any(1).mean(),reference_score_sd=np.std(v,axis=0,ddof=1).mean(),
+                       pair_tv=json.dumps(dict(zip(('|'.join((a,b)) for a,b in combinations(sorted(g.case.unique()),2)),dist)))))
+    st=pd.DataFrame(st)
+    joint=[]
+    for k,g in st[st.role.isin(['A','M'])].groupby(['team','target','method','judge']):
+        q=g.set_index('role')
+        if len(q)!=2:continue
+        a,b=[pd.Series(json.loads(q.loc[label,'pair_tv'])) for label in ['A','M']]
+        both=pd.concat([a,b],axis=1).dropna()
+        vmax=both.max(axis=1)
+        joint.append(dict(**dict(zip(['team','target','method','judge'],k)),cohort=g.cohort.iloc[0],pairs=len(both),
+                          joint20=(vmax<=.2).mean(),joint50=(vmax<=.5).mean()))
+    for n,f in [('legacy-task11-cases',inv),('legacy-task11-scores',scores),('legacy-task11-costs',pd.DataFrame(costs)),
+                ('legacy-task11-summary',summary(scores)),('legacy-team-comparisons',comps),
+                ('legacy-start-stability-team',st.drop(columns='pair_tv')),('legacy-joint-stability-team',pd.DataFrame(joint))]:
+        f.to_csv(out/(n+'.csv'),index=False,na_rep='N/A')
+    (out/'legacy-provenance.json').write_text(json.dumps(dict(cases=len(inv),hashes=sha_map,searches=0,inference=0,
+        task11_manifest=sha(old/'manifest.json')),indent=2)+'\n')
+
+
+if __name__=='__main__':
+    a=argparse.ArgumentParser(description=__doc__)
+    a.add_argument('--experiment',type=Path,required=True)
+    a.add_argument('--output',type=Path,required=True)
+    opts=a.parse_args()
+    run(opts.experiment,opts.output)
