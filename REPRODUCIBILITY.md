@@ -6,17 +6,23 @@
 
 程式入口是 [fl_experiment](https://github.com/yclee6262/fl_experiment)。論文 LaTeX、研究證據索引及作者驗收由作者另外管理。GitHub 的程式版本不含完整逐案資料與模型。
 
-## 取得程式及環境
+## 取得論文 v6 程式與資料
 
-    git clone https://github.com/yclee6262/fl_experiment.git
-    cd fl_experiment
-    git checkout --detach "$DELIVERY_SHA"
-    python3.11 -m venv .venv
-    . .venv/bin/activate
-    python -m pip install -r requirements.txt
-    python run.py list
+請先閱讀[更新後的操作指南](experiments/contribution/round5_reproduction/README.md)，再於新的目錄完整取得固定版本。下列命令只用於全新副本。
 
-先將交付紀錄的完整 SHA 指派給環境變數 `DELIVERY_SHA`，再執行上述命令。本地固定標籤為 `thesis-final`。本地可先使用已取得的固定版本，公開 clone 須等作者另行發布 commit 與標籤。現有可取用公開基準為 `f9d60bf2f0599007c14ab0fd02ccbaaae1cb1549`，第三輪新增入口在供件版本。論文對應研究核准版為 184 頁，圖表見 [完整定位索引](THESIS-FIGURE-TABLE-INDEX.tsv)。各歷史批次使用各自保存的 manifest、來源快照或 commit。
+~~~sh
+git clone https://github.com/yclee6262/fl_experiment.git
+cd fl_experiment
+git switch --detach thesis-v6
+git tag -n30 -l thesis-v6
+test "$(git rev-parse HEAD)" = 0e0db2c51130adf33a65c3917439047ff7eaaf26
+~~~
+
+版本已含四批變更。固定版與資料包內的候選期說明由標籤附註及第五輪修訂回覆第 7 頁取代。請勿套用補丁。具名審查者可向作者申請資料包，依回覆所列雜湊核對後使用。202 頁 v6 以資料包內 `figure-table-index-v6.tsv` 為準。Quick 核對核心統計，Full 另重建實證表圖與指定離線結果。這些驗證未涵蓋重新訓練或搜尋。
+
+## 歷史研究環境及上游入口
+
+以下為歷史批次紀錄。184 頁稿的[舊索引](THESIS-FIGURE-TABLE-INDEX.tsv)及下列一般環境不能取代 v6 專屬依賴。請依各批次保存的 manifest、來源快照或 commit 核對歷史版本。
 
 依賴見 [requirements.txt](requirements.txt)。本次在 macOS arm64、Python 3.11.9 的獨立 venv 從零安裝，`pip check` 通過。完整解析版本見 [實驗供件驗證環境](project_support/thesis-delivery-environment.txt)。前次隔離驗證沿用 Python 3.11.5、NumPy 1.24.3、SciPy 1.13.1、pandas 2.0.3、Matplotlib 3.7.2 及 PyTorch 2.2.1；本次一般依賴使用 NumPy 1.26.4。保存結果重建的核心 CSV 程式只用 Python 標準函式庫，圖形另外用 Matplotlib，無需 GPU。歷史重播依各批 manifest 的環境與容差。完整訓練或搜尋的執行時間由各批原紀錄說明。
 

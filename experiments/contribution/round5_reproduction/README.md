@@ -2,13 +2,25 @@
 
 適用於 202 頁論文。使用完整 Git 歷史取得程式及固定版本，向作者取得具名審查用的單一資料附件與獨立傳遞的 SHA-256。只從可信任的版本及附件執行。請勿轉寄或公開散布研究材料。
 
-本機隔離候選，尚未提交或建立 thesis-v6 Tag。先前兩包的重現紀錄只適用於舊組合。兩個模式共用同一個 ZIP，full 已含 quick 輸入。既有兩包、舊版操作指令與新規約不可混用。
-
 ## 固定來源及環境
 
-從完整 clone 的指定論文版本根目錄開始，不使用淺層複製或最新分支代替。本次驗證以 8bf8bac5e11535d4559d466bd3f00f47116cc63e 加隨附四批補丁為準。日後發布請核對實際公布的完整提交。歷史檔依 [pins.tsv](pins.tsv) 和附件 meta/restore.tsv 取出，Git 物件相同僅代表內容相符。套件不需要取得私人論文庫。完整 Git 歷史可能含舊環境的路徑字串。
+請保留本頁作為操作指南，在新目錄執行下列命令。固定提交已包含全部四批變更，無須另套補丁。標籤內及資料 ZIP 的候選期 README 由附註標籤和第五輪修訂回覆第 7 頁取代。兩個模式共用 `thesis-v6-data.zip`。請勿混用先前兩包或淺層複製。
 
-使用 macOS arm64、Python 3.11.5、符號連結、Git 與足夠空間（建議至少 10 GB）。full 另需 Poppler 的 pdftotext、pdftoppm，舊比對版本 26.11.0。按模式選擇 [核心依賴](requirements-core.txt) 或 [全篇依賴](requirements-v6.txt)。既有環境、轉移後的新環境與不同平台的像素結果須分開判斷。以下沿用同一終端。先設定 ARCHIVE 為資料 ZIP 絕對路徑，DIGEST 為獨立取得的 64 位小寫雜湊，MODE 為 quick 或 full。
+~~~sh
+set -e
+git clone https://github.com/yclee6262/fl_experiment.git
+cd fl_experiment
+git switch --detach thesis-v6
+git tag -n30 -l thesis-v6
+test "$(git rev-parse HEAD)" = 0e0db2c51130adf33a65c3917439047ff7eaaf26
+~~~
+
+歷史檔依 [pins.tsv](pins.tsv) 和資料包 meta/restore.tsv 取出。各研究批次的來源版本以各自的紀錄為準。資料包根目錄 `figure-table-index-v6.tsv` 對應 88 項圖表。
+
+<a id="appendix-d"></a>
+**附錄 D 索引補註**　p.167 表 D.1 比較兩個非零目標下的 LOO 與 Shapley。表後另列 T = 0 的隊內 Spearman 相關，請從固定版本的 [rank_summary.csv 第 32 列](https://github.com/yclee6262/fl_experiment/blob/0e0db2c51130adf33a65c3917439047ff7eaaf26/experiments/contribution/role_statistics/results/rank_summary.csv#L32)及[第 92 列](https://github.com/yclee6262/fl_experiment/blob/0e0db2c51130adf33a65c3917439047ff7eaaf26/experiments/contribution/role_statistics/results/rank_summary.csv#L92)查閱。選取 `role=J`、`judge=F`、`reference=pooled_whole_task_LOO`、`metric=spearman`，兩組各 10 隊。這兩列不在表 D.1 的 TV 統計內。
+
+使用 macOS arm64、Python 3.11.5、符號連結、Git 與足夠空間（建議至少 10 GB）。Full 另需 Conda 與 Poppler（驗證時 pdftotext 24.09.0、pdftoppm 26.11.0）。按模式選擇 [核心依賴](requirements-core.txt) 或 [全篇依賴](requirements-v6.txt)。既有環境、轉移後的新環境與不同平台的像素結果須分開判斷。以下沿用同一終端。先設定 ARCHIVE 為資料 ZIP 絕對路徑，DIGEST 為獨立取得的 64 位小寫雜湊，MODE 為 quick 或 full。
 
 ~~~sh
 set -eu
@@ -42,13 +54,22 @@ summary 從保存結果整理 8 項。replay 以保存端點及預測核對 34 �
 
 ## 全篇保存結果重建（full）
 
+以下 L1 兩個命令使用獨立的繪圖環境，沿用驗證時的 macOS arm64 套件及 FreeType。L2 回到原先的 `$PY`。其他平台可能因字型、渲染器或浮點運算出現差異。逐位元及像素結果只適用已驗證環境，跨平台須另比對數值容差、資料系列與標記，保留錯誤及差異紀錄，不可直接宣告通過。
+
 ~~~sh
+conda create -p "$BASE/render" --no-default-packages -y \
+  --override-channels -c https://repo.anaconda.com/pkgs/main \
+  python=3.11.5 numpy=1.24.3 matplotlib-base=3.7.2=py311h7aedaa7_0 \
+  freetype=2.12.1 pillow=10.4.0 pip
+RP="$BASE/render/bin/python"
+"$RP" -m pip install -r "$SRC/requirements-v6.txt"
+"$RP" -m pip check
 KIT="$BASE/work/kit"
 cd "$BASE/work/restored/fl_experiment"
 cat "$BASE/work/omissions.txt"
 (cd .. && shasum -a 256 -c "$KIT/corrigenda/inputs.sha256")
-"$PY" -IB "$KIT/tables.py" all "$BASE/L1"
-"$PY" -IB "$KIT/verify.py" "$BASE/L1" L1
+"$RP" -IB "$KIT/tables.py" all "$BASE/L1"
+"$RP" -IB "$KIT/verify.py" "$BASE/L1" L1
 ~~~
 
 預期還原 56,398 條，omissions.txt 僅列舊 prepare.py、stage_check.py 與原核心 ZIP。缺少必要輸入立即停止。L1 的 tables.py 自動呼叫 plots.py。逐項讀 review-items.tsv、review-cells.tsv、validation.tsv 及圖形日誌。驗收目標為 70 表、3,689 格、5,426 格內分項、七圖及另外 11 項來源定位。圖 6.1、6.7 沿用已核可的等價呈現，其他五圖比對像素。概念圖 3.1 只核對來源，重編另需合法字型和 XeLaTeX。
@@ -68,7 +89,7 @@ mkdir "$OUT"
 "$PY" -IB "$KIT/verify.py" "$OUT" L2
 ~~~
 
-逐一核對 261 份記錄。既有 255 份逐位元一致、四份需映射端點雜湊、一份列順序、一份固定權重及中繼資料差異。以 verify.py 結果判讀，勿忽略中間差異。缺件的 unverified.tsv 只核對原識別，不能視為已取得檔案。
+逐一核對 261 份記錄。核對時須區分逐位元一致、端點雜湊映射、列順序及固定權重與中繼資料差異。以 verify.py 結果判讀，勿忽略中間差異。缺件的 unverified.tsv 只核對原識別，不能視為已取得檔案。
 
 ## 研究規約與版本邊界
 

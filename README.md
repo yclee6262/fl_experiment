@@ -12,7 +12,7 @@
 - **RQ2**　模型權重初始化策略與適用條件。
 - **RQ3**　整任務角色貢獻、配置可靠性及條件式結算。
 
-[研究重現指引](REPRODUCIBILITY.md)涵蓋 Level 1 保存結果重建、Level 2 保存模型與研究資料重播、Level 3 完整研究流程重現。[圖表重現索引](THESIS-FIGURE-TABLE-INDEX.tsv)依 184 頁論文定位輸入、程式及驗證狀態。
+論文 v6（202 頁）請使用 [thesis-v6 固定版本](https://github.com/yclee6262/fl_experiment/tree/thesis-v6) 與具名審查資料包，無須套用補丁。取得方式以附註標籤及第五輪回覆第 7 頁為準。資料包根目錄的 `figure-table-index-v6.tsv` 對應 88 項圖表，另見[附錄 D 的段落來源](experiments/contribution/round5_reproduction/README.md#appendix-d)。[研究重現指引](REPRODUCIBILITY.md)另列各研究批次，根目錄的[舊圖表索引](THESIS-FIGURE-TABLE-INDEX.tsv)僅對應 184 頁歷史稿。
 
 ## 目錄
 
